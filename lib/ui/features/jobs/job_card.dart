@@ -39,7 +39,10 @@ class JobCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _InstitutionAvatar(name: job.institutionName),
+                  _InstitutionAvatar(
+                    name: job.institutionName,
+                    logoUrl: job.institutionLogoUrl,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -128,17 +131,29 @@ class JobCard extends StatelessWidget {
 }
 
 class _InstitutionAvatar extends StatelessWidget {
-  const _InstitutionAvatar({required this.name});
+  const _InstitutionAvatar({required this.name, this.logoUrl});
   final String name;
+  final String? logoUrl;
 
   @override
   Widget build(BuildContext context) {
     final letter = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : 'K';
-    return CircleAvatar(
+    final fallback = CircleAvatar(
       radius: 18,
       backgroundColor: context.sem.chipBg,
       foregroundColor: context.sem.chipFg,
       child: Text(letter, style: const TextStyle(fontWeight: FontWeight.w700)),
+    );
+    if (logoUrl == null || logoUrl!.isEmpty) return fallback;
+
+    return ClipOval(
+      child: Image.network(
+        logoUrl!,
+        width: 36,
+        height: 36,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      ),
     );
   }
 }

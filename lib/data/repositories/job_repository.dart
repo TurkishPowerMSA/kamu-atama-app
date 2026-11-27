@@ -41,8 +41,12 @@ class JobRepository {
         final jobs = list
             .map((e) => JobListing.fromJson(e as Map<String, dynamic>))
             .toList();
-        AppLogger.success('JobRepository', 'fetchJobs', '${jobs.length} ilan Supabase üzerinden çekildi');
-        return jobs;
+        if (jobs.isNotEmpty) {
+          AppLogger.success('JobRepository', 'fetchJobs', '${jobs.length} ilan Supabase üzerinden çekildi');
+          return jobs;
+        }
+        AppLogger.warn('JobRepository', 'fetchJobs', 'Supabase tablosu boş, yerel snapshot yükleniyor');
+        return await _loadBundledSnapshot();
       }
 
       AppLogger.warn('JobRepository', 'fetchJobs', 'HTTP ${resp.statusCode}, yerel snapshot kullanılıyor');

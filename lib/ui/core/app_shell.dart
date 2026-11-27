@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
+import '../features/admin/admin_screen.dart';
 import '../features/calendar/calendar_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/jobs/jobs_screen.dart';
@@ -47,7 +48,12 @@ class AppShell extends StatelessWidget {
           return OnboardingScreen(controller: controller);
         }
 
-        final currentPage = switch (controller.currentTab) {
+        final isAdmin = controller.session?.isAdmin ?? false;
+        final safeTab = (!isAdmin && controller.currentTab > 3)
+            ? 0
+            : controller.currentTab;
+
+        final currentPage = switch (safeTab) {
           0 => KeyedSubtree(
               key: const ValueKey(0),
               child: HomeScreen(controller: controller),
@@ -60,9 +66,13 @@ class AppShell extends StatelessWidget {
               key: const ValueKey(2),
               child: CalendarScreen(controller: controller),
             ),
-          _ => KeyedSubtree(
+          3 => KeyedSubtree(
               key: const ValueKey(3),
               child: ProfileWizardScreen(controller: controller),
+            ),
+          _ => KeyedSubtree(
+              key: const ValueKey(4),
+              child: AdminScreen(controller: controller),
             ),
         };
 
@@ -83,7 +93,7 @@ class AppShell extends StatelessWidget {
                     children: [
                       NavigationRail(
                         extended: constraints.maxWidth >= 1150,
-                        selectedIndex: controller.currentTab,
+                        selectedIndex: safeTab,
                         onDestinationSelected: controller.setTab,
                         leading: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 12),
@@ -93,27 +103,33 @@ class AppShell extends StatelessWidget {
                             size: 28,
                           ),
                         ),
-                        destinations: const [
-                          NavigationRailDestination(
+                        destinations: [
+                          const NavigationRailDestination(
                             icon: Icon(Icons.home_outlined),
                             selectedIcon: Icon(Icons.home),
                             label: Text('Ana Sayfa'),
                           ),
-                          NavigationRailDestination(
+                          const NavigationRailDestination(
                             icon: Icon(Icons.work_outline),
                             selectedIcon: Icon(Icons.work),
                             label: Text('İlanlar'),
                           ),
-                          NavigationRailDestination(
+                          const NavigationRailDestination(
                             icon: Icon(Icons.calendar_month_outlined),
                             selectedIcon: Icon(Icons.calendar_month),
                             label: Text('Takvim'),
                           ),
-                          NavigationRailDestination(
+                          const NavigationRailDestination(
                             icon: Icon(Icons.person_outline),
                             selectedIcon: Icon(Icons.person),
                             label: Text('Profil'),
                           ),
+                          if (isAdmin)
+                            const NavigationRailDestination(
+                              icon: Icon(Icons.admin_panel_settings_outlined),
+                              selectedIcon: Icon(Icons.admin_panel_settings),
+                              label: Text('Yönetim'),
+                            ),
                         ],
                       ),
                       const VerticalDivider(width: 1),
@@ -127,29 +143,35 @@ class AppShell extends StatelessWidget {
             return Scaffold(
               body: SafeArea(child: body),
               bottomNavigationBar: NavigationBar(
-                selectedIndex: controller.currentTab,
+                selectedIndex: safeTab,
                 onDestinationSelected: controller.setTab,
-                destinations: const [
-                  NavigationDestination(
+                destinations: [
+                  const NavigationDestination(
                     icon: Icon(Icons.home_outlined),
                     selectedIcon: Icon(Icons.home),
                     label: 'Ana Sayfa',
                   ),
-                  NavigationDestination(
+                  const NavigationDestination(
                     icon: Icon(Icons.work_outline),
                     selectedIcon: Icon(Icons.work),
                     label: 'İlanlar',
                   ),
-                  NavigationDestination(
+                  const NavigationDestination(
                     icon: Icon(Icons.calendar_month_outlined),
                     selectedIcon: Icon(Icons.calendar_month),
                     label: 'Takvim',
                   ),
-                  NavigationDestination(
+                  const NavigationDestination(
                     icon: Icon(Icons.person_outline),
                     selectedIcon: Icon(Icons.person),
                     label: 'Profil',
                   ),
+                  if (isAdmin)
+                    const NavigationDestination(
+                      icon: Icon(Icons.admin_panel_settings_outlined),
+                      selectedIcon: Icon(Icons.admin_panel_settings),
+                      label: 'Yönetim',
+                    ),
                 ],
               ),
             );

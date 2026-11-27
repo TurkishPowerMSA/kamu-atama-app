@@ -4,14 +4,14 @@ class AppConfig {
 
   static const String appName = 'Kamu Atama';
 
-  /// Derleme zamanında `--dart-define` ile verilir; kaynak koda anahtar gömülmez.
+  /// Supabase proje URL ve herkese açık publishable anahtarı (--dart-define ile ezilebilir).
   static const String supabaseUrl = String.fromEnvironment(
     'SUPABASE_URL',
-    defaultValue: '',
+    defaultValue: 'https://yudvukfvkakvcxpztyvk.supabase.co',
   );
   static const String supabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
-    defaultValue: '',
+    defaultValue: 'sb_publishable_qpQn4iT3gPcX8r-WJRArPQ_MibJH7Xq',
   );
 
   static bool get isSupabaseConfigured =>

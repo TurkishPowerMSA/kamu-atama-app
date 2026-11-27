@@ -2,16 +2,25 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/logging/app_logger.dart';
 import '../../data/repositories/job_repository.dart';
 import '../../data/services/local_storage_service.dart';
+import '../../data/services/supabase_auth_service.dart';
 import '../../domain/models/job_listing.dart';
 import '../../domain/models/user_profile.dart';
 import '../../domain/use_cases/eligibility_matcher.dart';
 
-/// Uygulamanın tek merkezi durum yöneticisi (Web, Android, iOS ortak controller).
+/// Uygulamanın tek merkezi durum yöneticisi (Web, Android, iOS ortak controller + Auth).
 class AppController extends ChangeNotifier {
-  AppController(this._storage, this._jobRepository);
+  AppController(
+    this._storage,
+    this._jobRepository, [
+    SupabaseAuthService? authService,
+  ]) : _authService = authService ?? SupabaseAuthService();
 
   final LocalStorageService _storage;
   final JobRepository _jobRepository;
+  final SupabaseAuthService _authService;
+
+  AuthSession? _session;
+  AuthSession? get session => _session;
 
   UserProfile _profile = const UserProfile();
   UserProfile get profile => _profile;
@@ -58,6 +67,7 @@ class AppController extends ChangeNotifier {
         _storage.loadThemeMode(),
         _storage.loadFilterAlerts(),
         _jobRepository.fetchJobs(),
+        _authService.restoreSession(),
       ]);
 
       _profile = results[0] as UserProfile;
@@ -65,8 +75,17 @@ class AppController extends ChangeNotifier {
       _themeMode = _parseThemeMode(results[2] as String);
       _filterAlerts = results[3] as List<String>;
       _jobs = results[4] as List<JobListing>;
-      _recomputeMatches();
+      _session = results[5] as AuthSession?;
 
+      if (_session != null) {
+        final remote = await _authService.fetchRemoteProfile(_session!);
+        if (remote != null) {
+          _profile = remote;
+          await _storage.saveProfile(remote);
+        }
+      }
+
+      _recomputeMatches();
       AppLogger.success('AppController', 'init', '${_jobs.length} ilan ile başlatıldı');
     } catch (e, st) {
       _errorMessage = 'Veriler yüklenirken bir sorun oluştu.';
@@ -77,12 +96,57 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> signIn(String email, String password) async {
+    _session = await _authService.signIn(email, password);
+    final remote = await _authService.fetchRemoteProfile(_session!);
+    if (remote != null) {
+      _profile = remote;
+      await _storage.saveProfile(remote);
+    } else {
+      await _authService.syncRemoteProfile(_session!, _profile);
+    }
+    _recomputeMatches();
+    notifyListeners();
+  }
+
+  Future<void> signUp(String email, String password) async {
+    _session = await _authService.signUp(email, password);
+    await _authService.syncRemoteProfile(_session!, _profile);
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    await _authService.signOut();
+    _session = null;
+    if (_currentTab > 3) _currentTab = 0;
+    notifyListeners();
+  }
+
+  Future<void> adminSaveJob(Map<String, dynamic> payload) async {
+    if (_session == null || !_session!.isAdmin) {
+      throw Exception('Bu işlem için Yönetici yetkisi gerekiyor.');
+    }
+    await _authService.adminUpsertJob(_session!, payload);
+    await refreshJobs();
+  }
+
+  Future<void> adminDeleteJob(String jobId) async {
+    if (_session == null || !_session!.isAdmin) {
+      throw Exception('Bu işlem için Yönetici yetkisi gerekiyor.');
+    }
+    await _authService.adminDeleteJob(_session!, jobId);
+    await refreshJobs();
+  }
+
   Future<void> completeOnboarding({required int targetTab}) async {
     _currentTab = targetTab;
     final updated = _profile.copyWith(onboardingDone: true);
     _profile = updated;
     notifyListeners();
     await _storage.saveProfile(updated);
+    if (_session != null) {
+      await _authService.syncRemoteProfile(_session!, updated);
+    }
   }
 
   Future<void> refreshJobs() async {
@@ -104,6 +168,9 @@ class AppController extends ChangeNotifier {
     _recomputeMatches();
     notifyListeners();
     await _storage.saveProfile(withFlag);
+    if (_session != null) {
+      await _authService.syncRemoteProfile(_session!, withFlag);
+    }
   }
 
   Future<void> toggleSaveJob(String jobId) async {
@@ -168,6 +235,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _jobRepository.dispose();
+    _authService.dispose();
     super.dispose();
   }
 }

@@ -8,6 +8,8 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -46,7 +48,7 @@ jobs:
 
       - name: Build Flutter Web (responsive site)
         run: |
-          flutter build web --release \
+          flutter build web --release --base-href "/kamu-atama-app/" \
             --dart-define="SUPABASE_URL=${{ secrets.SUPABASE_URL }}" \
             --dart-define="SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}"
 
@@ -55,3 +57,10 @@ jobs:
         with:
           name: kamu-atama-web
           path: build/web
+
+      - name: Deploy Web to GitHub Pages
+        if: github.ref == 'refs/heads/main'
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web

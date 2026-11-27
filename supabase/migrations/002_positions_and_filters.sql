@@ -4,6 +4,13 @@ alter table public.profiles
   add column if not exists onboarding_done boolean not null default false;
 
 alter table public.job_listings
+  drop constraint if exists job_listings_min_education_check;
+
+alter table public.job_listings
+  add constraint job_listings_min_education_check
+  check (min_education in ('ilkokul', 'lise', 'onlisans', 'lisans', 'yuksek_lisans', 'doktora'));
+
+alter table public.job_listings
   add column if not exists has_interview boolean,
   add column if not exists kpss_required boolean not null default true,
   add column if not exists kpss_requirements jsonb not null default '{}'::jsonb,

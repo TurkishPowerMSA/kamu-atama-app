@@ -3,6 +3,7 @@ import '../../../core/config/app_config.dart';
 import '../../../domain/use_cases/eligibility_matcher.dart';
 import '../../core/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../auth/auth_sheet.dart';
 import '../jobs/job_card.dart';
 import '../jobs/job_detail_sheet.dart';
 
@@ -84,6 +85,19 @@ class HomeScreen extends StatelessWidget {
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: controller.session == null
+                            ? 'Tek Hesap Girişi'
+                            : controller.session!.email,
+                        onPressed: () => showAuthSheet(context, controller),
+                        icon: Icon(
+                          controller.session == null
+                              ? Icons.login
+                              : (controller.session!.isAdmin
+                                  ? Icons.admin_panel_settings
+                                  : Icons.verified_user),
                         ),
                       ),
                       IconButton(

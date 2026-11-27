@@ -17,6 +17,7 @@
 - **Veri Katmanı:**
   - `assets/data/jobs_snapshot.json` (109 güncel `kamuilan.sbb.gov.tr` ilanı)
   - `lib/data/services/local_storage_service.dart`
+  - `lib/data/services/supabase_auth_service.dart` (Tek Kimlik Auth + Admin CRUD)
   - `lib/data/services/sample_jobs_data.dart`
   - `lib/data/repositories/job_repository.dart`
 - **Arayüz (UI — Mobil + Responsive Web):**
@@ -24,6 +25,8 @@
   - `lib/ui/core/app_state.dart`
   - `lib/ui/core/app_shell.dart` (`OnboardingScreen`, `NavigationBar` / `NavigationRail`, `AnimatedSwitcher`)
   - `lib/ui/features/onboarding/onboarding_screen.dart`
+  - `lib/ui/features/auth/auth_sheet.dart`
+  - `lib/ui/features/admin/admin_screen.dart`
   - `lib/ui/features/home/home_screen.dart` (Ana ekranda Sana Özel ilanlar + eşit Bento kartlar)
   - `lib/ui/features/jobs/job_card.dart`
   - `lib/ui/features/jobs/jobs_screen.dart` (Web filtre yan çubuğu + 2 sütun grid / Mobil liste)
