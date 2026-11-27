@@ -6,19 +6,22 @@ import 'package:kamu_atama_app/main.dart';
 import 'package:kamu_atama_app/ui/core/app_state.dart';
 
 void main() {
-  testWidgets('KamuAtamaApp loads home screen and navigates tabs', (tester) async {
+  testWidgets('KamuAtamaApp shows onboarding then navigates tabs', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final controller = AppController(
       LocalStorageService(),
       JobRepository(),
     );
-    await controller.init();
+    await tester.runAsync(() => controller.init());
 
     await tester.pumpWidget(KamuAtamaApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('Ana Sayfa'), findsOneWidget);
-    expect(find.text('İlanlar'), findsOneWidget);
+    expect(find.text('Atla'), findsOneWidget);
+    await tester.tap(find.text('Atla'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sana Özel İlanlar'), findsOneWidget);
 
     await tester.tap(find.text('İlanlar'));
     await tester.pumpAndSettle();

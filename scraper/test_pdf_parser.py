@@ -1,0 +1,42 @@
+"""PDF kural motorunun kritik tuzaklar için birim testleri."""
+
+import unittest
+from pdf_parser import parse_pdf_requirements
+
+
+class PdfParserTests(unittest.TestCase):
+    def test_no_interview_and_boyaci_trap(self) -> None:
+        text = (
+            "Sözleşmeli Destek Personeli (Boyacı-Badanacı) alımı.\n"
+            "KPSS P94 puan türünden en az 60 puan almış olmak.\n"
+            "KPSS puan üstünlüğü esas alınmak suretiyle yazılı ve/veya sözlü sınav yapılmaksızın alım yapılacaktır.\n"
+            "35 yaşından gün almamış olmak.\n"
+            "En az B sınıfı sürücü belgesi ve SRC-2 sertifikası.\n"
+            "1080 gün SGK sigortalı çalışmış olmak."
+        )
+        res = parse_pdf_requirements(text, [], "Ankara Boyacı Alımı", "https://kamuilan.sbb.gov.tr/")
+        self.assertFalse(res["has_interview"])
+        self.assertIsNone(res["min_height_cm"])
+        self.assertEqual(res["max_age"], 34)
+        self.assertEqual(res["kpss_requirements"].get("P94"), 60.0)
+        self.assertIn("B", res["required_licenses"])
+        self.assertIn("SRC-2", res["required_certificates"])
+        self.assertEqual(res["min_sgk_days"], 1080)
+
+    def test_height_interview_and_kpsssiz(self) -> None:
+        text = (
+            "KPSS şartı aranmamaktadır.\n"
+            "Kura + Sözlü Sınav yapılacaktır.\n"
+            "En az 170 cm boyunda olmak ve 30 yaşını bitirmemiş olmak.\n"
+            "Özel güvenlik kimlik kartına sahip olmak."
+        )
+        res = parse_pdf_requirements(text, [], "Koruma Güvenlik", "https://kamuilan.sbb.gov.tr/")
+        self.assertFalse(res["kpss_required"])
+        self.assertTrue(res["has_interview"])
+        self.assertEqual(res["min_height_cm"], 170)
+        self.assertEqual(res["max_age"], 30)
+        self.assertTrue(res["requires_security_card"])
+
+
+if __name__ == "__main__":
+    unittest.main()

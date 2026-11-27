@@ -21,18 +21,37 @@ class MatchResult {
 class EligibilityMatcher {
   const EligibilityMatcher._();
 
+  static bool _hasCertificate(List<String> userCerts, String requiredCert) {
+    final reqLower = requiredCert.toLowerCase();
+    return userCerts.any((c) {
+      final cLow = c.toLowerCase();
+      return cLow == reqLower || cLow.contains(reqLower) || reqLower.contains(cLow);
+    });
+  }
+
   static MatchResult evaluate(UserProfile profile, JobListing job) {
     final reasons = <String>[];
     String? unlockableCert;
 
-    if (!profile.hasEducationOrAbove(job.minEducation)) {
-      reasons.add('Eğitim: En az ${job.minEducation.label}');
+    if (!profile.matchesAnyEducation(job.educationLevels)) {
+      final acceptedLabels = job.educationLevels.map((e) => e.label).join(' / ');
+      reasons.add('Eğitim: $acceptedLabels');
     }
 
-    if (job.kpssType != null && job.minKpssScore != null) {
-      final userScore = profile.kpssScores[job.kpssType!];
-      if (userScore == null || userScore < job.minKpssScore!) {
-        reasons.add('KPSS ${job.kpssType} ${job.minKpssScore!.toStringAsFixed(0)}+');
+    if (job.kpssRequired) {
+      if (job.kpssRequirements.isNotEmpty) {
+        final passedAny = job.kpssRequirements.entries.any((req) {
+          final score = profile.kpssScores[req.key];
+          return score != null && score >= req.value;
+        });
+        if (!passedAny) {
+          reasons.add('KPSS: ${job.kpssSummaryLabel}');
+        }
+      } else if (job.kpssType != null && job.minKpssScore != null) {
+        final userScore = profile.kpssScores[job.kpssType!];
+        if (userScore == null || userScore < job.minKpssScore!) {
+          reasons.add('KPSS ${job.kpssType} ${job.minKpssScore!.toStringAsFixed(0)}+');
+        }
       }
     }
 
@@ -60,7 +79,7 @@ class EligibilityMatcher {
     }
 
     for (final cert in job.requiredCertificates) {
-      if (!profile.certificates.contains(cert)) {
+      if (!_hasCertificate(profile.certificates, cert)) {
         reasons.add('Belge: $cert');
         unlockableCert ??= cert;
       }

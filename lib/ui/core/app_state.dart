@@ -6,7 +6,7 @@ import '../../domain/models/job_listing.dart';
 import '../../domain/models/user_profile.dart';
 import '../../domain/use_cases/eligibility_matcher.dart';
 
-/// Uygulamanın tek merkezi durum yöneticisi (MVVM ViewModel / Controller).
+/// Uygulamanın tek merkezi durum yöneticisi (Web, Android, iOS ortak controller).
 class AppController extends ChangeNotifier {
   AppController(this._storage, this._jobRepository);
 
@@ -77,6 +77,14 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> completeOnboarding({required int targetTab}) async {
+    _currentTab = targetTab;
+    final updated = _profile.copyWith(onboardingDone: true);
+    _profile = updated;
+    notifyListeners();
+    await _storage.saveProfile(updated);
+  }
+
   Future<void> refreshJobs() async {
     try {
       _jobs = await _jobRepository.fetchJobs();
@@ -91,10 +99,11 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> updateProfile(UserProfile updated) async {
-    _profile = updated;
+    final withFlag = updated.copyWith(onboardingDone: true);
+    _profile = withFlag;
     _recomputeMatches();
     notifyListeners();
-    await _storage.saveProfile(updated);
+    await _storage.saveProfile(withFlag);
   }
 
   Future<void> toggleSaveJob(String jobId) async {

@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/turkey_cities.dart';
 import '../../../domain/models/user_profile.dart';
 import '../../core/app_state.dart';
+import '../../core/theme/app_theme.dart';
 
-/// 4 adımlı aday profil sihirbazı (Kişisel, Eğitim/KPSS, Ek Bilgiler, Belgeler).
+/// 4 adımlı aday profil sihirbazı (alta sabit eylem çubuğuyla).
 class ProfileWizardScreen extends StatefulWidget {
   const ProfileWizardScreen({super.key, required this.controller});
   final AppController controller;
@@ -83,44 +84,59 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final sem = context.sem;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Aday Profilim (${_step + 1} / 4)',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Aday Profilim (${_step + 1} / 4)',
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      TextButton(
+                        onPressed: () => _saveCurrent(),
+                        child: const Text('Kaydet'),
+                      ),
+                    ],
                   ),
-                  TextButton(
-                    onPressed: () => _saveCurrent(),
-                    child: const Text('Kaydet'),
-                  ),
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: (_step + 1) / 4, minHeight: 6),
                 ],
               ),
-              const SizedBox(height: 8),
-              LinearProgressIndicator(value: (_step + 1) / 4, minHeight: 6),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (_step == 0) _buildStep1(),
-              if (_step == 1) _buildStep2(),
-              if (_step == 2) _buildStep3(),
-              if (_step == 3) _buildStep4(),
-              const SizedBox(height: 20),
-              Row(
+            ),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: ListView(
+                  key: ValueKey(_step),
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (_step == 0) _buildStep1(),
+                    if (_step == 1) _buildStep2(),
+                    if (_step == 2) _buildStep3(),
+                    if (_step == 3) _buildStep4(),
+                  ],
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: sem.cardBorder)),
+              ),
+              child: Row(
                 children: [
                   if (_step > 0)
                     Expanded(
@@ -131,6 +147,7 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
                     ),
                   if (_step > 0) const SizedBox(width: 12),
                   Expanded(
+                    flex: 2,
                     child: FilledButton(
                       onPressed: () async {
                         await _saveCurrent(showToast: _step == 3);
@@ -147,10 +164,10 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 

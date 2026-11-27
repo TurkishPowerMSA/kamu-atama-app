@@ -13,22 +13,24 @@ void main() {
       quotaCount: 5,
       publishDate: DateTime(2026, 11, 27),
       applicationEnd: DateTime(2026, 12, 10),
-      officialSourceUrl: 'https://www.gib.gov.tr/',
+      officialSourceUrl: 'https://kamuilan.sbb.gov.tr/',
       minEducation: EducationLevel.lise,
-      kpssType: 'P94',
-      minKpssScore: 70,
+      educationLevels: const [EducationLevel.lise, EducationLevel.onlisans],
+      kpssRequired: true,
+      kpssRequirements: const {'P94': 70, 'P93': 70},
+      hasInterview: false,
       minHeightCm: 170,
       requiredLicenses: const ['B'],
       requiredCertificates: const ['SRC-2'],
     );
 
-    test('returns eligible when all criteria match', () {
+    test('returns eligible when all criteria match including multi-KPSS', () {
       const profile = UserProfile(
         heightCm: 176,
-        educationLevels: [EducationLevel.lise],
-        kpssScores: {'P94': 78.5},
+        educationLevels: [EducationLevel.onlisans],
+        kpssScores: {'P93': 74.5},
         driverLicenses: ['B'],
-        certificates: ['SRC-2'],
+        certificates: ['Yurtiçi Yolcu Taşıma (SRC-2)'],
       );
 
       final result = EligibilityMatcher.evaluate(profile, sampleJob);
@@ -51,6 +53,24 @@ void main() {
 
       final opps = EligibilityMatcher.certificateOpportunities([result]);
       expect(opps['SRC-2'], 1);
+    });
+
+    test('matches KPSS-free job without KPSS score', () {
+      final kpssFreeJob = JobListing(
+        id: '2',
+        title: 'Sürekli İşçi',
+        institutionName: 'Üniversite',
+        category: JobCategory.isciIskur,
+        quotaCount: 7,
+        publishDate: DateTime(2026, 11, 27),
+        applicationEnd: DateTime(2026, 12, 10),
+        officialSourceUrl: 'https://kamuilan.sbb.gov.tr/',
+        kpssRequired: false,
+        hasInterview: true,
+      );
+      const profile = UserProfile(educationLevels: [EducationLevel.lise]);
+      final result = EligibilityMatcher.evaluate(profile, kpssFreeJob);
+      expect(result.status, MatchStatus.eligible);
     });
 
     test('returns ineligible when multiple criteria fail', () {

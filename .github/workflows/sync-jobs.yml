@@ -17,6 +17,9 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Install scraper dependencies
+        run: pip install -r scraper/requirements.txt
+
       - name: Fetch and upsert official job listings
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

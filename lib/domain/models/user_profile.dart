@@ -6,7 +6,8 @@ enum EducationLevel {
   lise('Lise (Ortaöğretim)', 2),
   onlisans('Ön Lisans', 3),
   lisans('Lisans', 4),
-  yuksekLisans('Yüksek Lisans', 5);
+  yuksekLisans('Yüksek Lisans', 5),
+  doktora('Doktora', 6);
 
   const EducationLevel(this.label, this.rank);
   final String label;
@@ -14,10 +15,12 @@ enum EducationLevel {
 
   static EducationLevel fromKey(String? key) {
     return EducationLevel.values.firstWhere(
-      (e) => e.name == key,
+      (e) => e.name == key || (key == 'yuksek_lisans' && e == EducationLevel.yuksekLisans),
       orElse: () => EducationLevel.lise,
     );
   }
+
+  String get dbKey => this == EducationLevel.yuksekLisans ? 'yuksek_lisans' : name;
 }
 
 /// Cinsiyet seçenekleri.
@@ -37,7 +40,7 @@ enum CandidateGender {
   }
 }
 
-/// 4 adımlı aday profil modeli.
+/// 4 adımlı aday profil modeli (Web + Android + iOS tek kimlik uyumlu).
 @immutable
 class UserProfile {
   const UserProfile({
@@ -57,6 +60,7 @@ class UserProfile {
     this.isActiveStudent = false,
     this.sgkDays = 0,
     this.certificates = const [],
+    this.onboardingDone = false,
   });
 
   final String nickname;
@@ -75,6 +79,7 @@ class UserProfile {
   final bool isActiveStudent;
   final int sgkDays;
   final List<String> certificates;
+  final bool onboardingDone;
 
   int? get age {
     if (birthDate != null) {
@@ -98,6 +103,11 @@ class UserProfile {
     return educationLevels.any((lvl) => lvl.rank >= required.rank);
   }
 
+  bool matchesAnyEducation(List<EducationLevel> accepted) {
+    if (accepted.isEmpty) return true;
+    return accepted.any(hasEducationOrAbove);
+  }
+
   UserProfile copyWith({
     String? nickname,
     DateTime? birthDate,
@@ -115,6 +125,7 @@ class UserProfile {
     bool? isActiveStudent,
     int? sgkDays,
     List<String>? certificates,
+    bool? onboardingDone,
   }) {
     return UserProfile(
       nickname: nickname ?? this.nickname,
@@ -133,6 +144,7 @@ class UserProfile {
       isActiveStudent: isActiveStudent ?? this.isActiveStudent,
       sgkDays: sgkDays ?? this.sgkDays,
       certificates: certificates ?? this.certificates,
+      onboardingDone: onboardingDone ?? this.onboardingDone,
     );
   }
 
@@ -153,6 +165,7 @@ class UserProfile {
         'isActiveStudent': isActiveStudent,
         'sgkDays': sgkDays,
         'certificates': certificates,
+        'onboardingDone': onboardingDone,
       };
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
@@ -180,6 +193,7 @@ class UserProfile {
       isActiveStudent: (json['isActiveStudent'] as bool?) ?? false,
       sgkDays: (json['sgkDays'] as int?) ?? 0,
       certificates: List<String>.from((json['certificates'] as List?) ?? []),
+      onboardingDone: (json['onboardingDone'] as bool?) ?? false,
     );
   }
 }

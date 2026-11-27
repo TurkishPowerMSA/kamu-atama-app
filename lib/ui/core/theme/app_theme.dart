@@ -107,6 +107,7 @@ class AppTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: _navyPrimary,
       primary: _navyPrimary,
+      onPrimary: Colors.white,
       secondary: _emeraldAccent,
       surface: Colors.white,
       brightness: Brightness.light,
@@ -151,6 +152,7 @@ class AppTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: _cyanAccent,
       primary: _cyanAccent,
+      onPrimary: const Color(0xFF042F2E),
       secondary: const Color(0xFF10B981),
       surface: _oledCard,
       brightness: Brightness.dark,

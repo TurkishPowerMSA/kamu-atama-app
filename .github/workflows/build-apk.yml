@@ -43,3 +43,15 @@ jobs:
         with:
           name: kamu-atama-apk
           path: build/app/outputs/flutter-apk/*.apk
+
+      - name: Build Flutter Web (responsive site)
+        run: |
+          flutter build web --release \
+            --dart-define="SUPABASE_URL=${{ secrets.SUPABASE_URL }}" \
+            --dart-define="SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}"
+
+      - name: Upload Web Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kamu-atama-web
+          path: build/web

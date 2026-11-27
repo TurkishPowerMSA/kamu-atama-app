@@ -1,11 +1,12 @@
 import 'dart:convert';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import '../../core/config/app_config.dart';
 import '../../core/logging/app_logger.dart';
 import '../../domain/models/job_listing.dart';
 import '../services/sample_jobs_data.dart';
 
-/// İlanları Supabase REST API'den sayfalı çeker; yapılandırılmamışsa demo veriye düşer.
+/// İlanları Supabase REST API'den çeker; yapılandırılmamışsa gömülü gerçek SBB snapshot'ına döner.
 class JobRepository {
   JobRepository({http.Client? client}) : _client = client ?? http.Client();
 
@@ -13,11 +14,10 @@ class JobRepository {
 
   Future<List<JobListing>> fetchJobs({
     int page = 0,
-    int pageSize = AppConfig.pageSize,
+    int pageSize = 150,
   }) async {
     if (!AppConfig.isSupabaseConfigured) {
-      AppLogger.warn('JobRepository', 'fetchJobs', 'Supabase env yok, örnek ilanlar yükleniyor');
-      return buildSampleJobs();
+      return _loadBundledSnapshot();
     }
 
     final from = page * pageSize;
@@ -39,18 +39,35 @@ class JobRepository {
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         final list = jsonDecode(resp.body) as List<dynamic>;
         final jobs = list
-            .map((e) => JobListing.fromSupabase(e as Map<String, dynamic>))
+            .map((e) => JobListing.fromJson(e as Map<String, dynamic>))
             .toList();
-        AppLogger.success('JobRepository', 'fetchJobs', '${jobs.length} ilan çekildi (sayfa $page)');
+        AppLogger.success('JobRepository', 'fetchJobs', '${jobs.length} ilan Supabase üzerinden çekildi');
         return jobs;
       }
 
-      AppLogger.warn('JobRepository', 'fetchJobs', 'HTTP ${resp.statusCode}, örnek veriye dönüldü');
-      return buildSampleJobs();
+      AppLogger.warn('JobRepository', 'fetchJobs', 'HTTP ${resp.statusCode}, yerel snapshot kullanılıyor');
+      return await _loadBundledSnapshot();
     } catch (e, st) {
-      AppLogger.error('JobRepository', 'fetchJobs', 'Ağ hatası, örnek veriye dönüldü', e, st);
-      return buildSampleJobs();
+      AppLogger.error('JobRepository', 'fetchJobs', 'Ağ hatası, yerel snapshot kullanılıyor', e, st);
+      return _loadBundledSnapshot();
     }
+  }
+
+  Future<List<JobListing>> _loadBundledSnapshot() async {
+    try {
+      final raw = await rootBundle.loadString('assets/data/jobs_snapshot.json');
+      final list = jsonDecode(raw) as List<dynamic>;
+      final jobs = list
+          .map((e) => JobListing.fromJson(e as Map<String, dynamic>))
+          .toList();
+      if (jobs.isNotEmpty) {
+        AppLogger.success('JobRepository', '_loadBundledSnapshot', '${jobs.length} gerçek SBB ilanı yüklendi');
+        return jobs;
+      }
+    } catch (e) {
+      AppLogger.warn('JobRepository', '_loadBundledSnapshot', 'Snapshot okunamadı, örnek veriye dönüldü: $e');
+    }
+    return buildSampleJobs();
   }
 
   void dispose() {
