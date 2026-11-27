@@ -1,0 +1,189 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import '../../../domain/models/job_listing.dart';
+import '../../../domain/use_cases/eligibility_matcher.dart';
+import '../../core/app_state.dart';
+import '../../core/theme/app_theme.dart';
+
+/// İlan detay alt sayfası: uygunluk sebepleri, başvuru takip durumu ve resmî kaynak bağlantısı.
+void showJobDetailSheet(
+  BuildContext context,
+  AppController controller,
+  MatchResult result,
+) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) {
+      final job = result.job;
+      final sem = ctx.sem;
+      return ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final savedStatus = controller.savedJobs[job.id];
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.72,
+            minChildSize: 0.5,
+            maxChildSize: 0.92,
+            builder: (_, scrollController) => ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  job.title,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${job.institutionName} · ${job.locationLabel}',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _InfoChip('${job.quotaCount} kadro'),
+                    _InfoChip(job.category.label),
+                    _InfoChip(job.minEducation.label),
+                    if (job.kpssType != null && job.minKpssScore != null)
+                      _InfoChip(
+                        'KPSS ${job.kpssType} ${job.minKpssScore!.toStringAsFixed(0)}+',
+                      ),
+                    _InfoChip('Kaynak: ${job.sourceName}'),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: result.status == MatchStatus.eligible
+                        ? sem.successBg
+                        : (result.status == MatchStatus.oneMissing
+                            ? sem.warnBg
+                            : sem.dangerBg),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        result.status == MatchStatus.eligible
+                            ? '✅ Profilin bu ilana tam uygun!'
+                            : (result.status == MatchStatus.oneMissing
+                                ? '⚠️ Tek eksiğin var:'
+                                : '❌ Şu şartlar sağlanmıyor:'),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: result.status == MatchStatus.eligible
+                              ? sem.successFg
+                              : (result.status == MatchStatus.oneMissing
+                                  ? sem.warnFg
+                                  : sem.dangerFg),
+                        ),
+                      ),
+                      if (result.missingReasons.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        ...result.missingReasons.map((r) => Text('• $r')),
+                      ],
+                    ],
+                  ),
+                ),
+                if (job.summaryNotes != null && job.summaryNotes!.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const Text(
+                    'İlan Özeti ve Şartlar',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(job.summaryNotes!),
+                ],
+                const SizedBox(height: 16),
+                const Text(
+                  'Başvuru Takip Durumum',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: SavedJobStatus.values.map((st) {
+                    final selected = savedStatus == st;
+                    return ChoiceChip(
+                      label: Text(st.label),
+                      selected: selected,
+                      onSelected: (_) => controller.updateSavedStatus(job.id, st),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => controller.toggleSaveJob(job.id),
+                        icon: Icon(
+                          savedStatus != null
+                              ? Icons.bookmark
+                              : Icons.bookmark_border,
+                        ),
+                        label: Text(savedStatus != null ? 'Kayıtlı' : 'Kaydet'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: job.officialSourceUrl),
+                          );
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Resmî kaynak linki kopyalandı'),
+                              ),
+                            );
+                          }
+                        },
+                        icon: const Icon(Icons.link),
+                        label: const Text('Resmî Linki Kopyala'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
+}
+
+class _InfoChip extends StatelessWidget {
+  const _InfoChip(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: context.sem.chipBg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          color: context.sem.chipFg,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
