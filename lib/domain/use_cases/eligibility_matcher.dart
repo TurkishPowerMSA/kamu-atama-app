@@ -19,7 +19,7 @@ class MatchResult {
   final List<JobPosition> matchingPositions;
 }
 
-/// Bölüm, alt kadro, KPSS, ALES, YDS, yaş, boy, askerlik ve ikamet kontrolü yapan sıkı eşleştirme motoru.
+/// Eğitim (Lise/Önlisans/Lisans/Y.Lisans/Doktora), KPSS, ALES, YDS, yaş, boy, ehliyet ve belge eşleştirme motoru.
 class EligibilityMatcher {
   const EligibilityMatcher._();
 
@@ -34,36 +34,28 @@ class EligibilityMatcher {
     });
   }
 
-  static bool _matchesDepartment(String userDept, List<String> requiredDepts) {
-    if (requiredDepts.isEmpty) return true;
-    final u = _normTr(userDept);
-    if (u.isEmpty || u.contains('genel') || u.contains('şartsız')) return false;
-    return requiredDepts.any((req) {
-      final r = _normTr(req);
-      return r.contains(u) || u.contains(r) || r.split('/').any((part) => u.contains(part.trim()));
-    });
-  }
-
   static MatchResult evaluate(UserProfile profile, JobListing job) {
     final reasons = <String>[];
     String? unlockableCert;
 
-    // 1. Alt kadrolarda kendi eğitim/KPSS kuralı varsa pozisyon bazlı kontrol et
     final structuredPos = job.positions.where((p) => p.education != null || p.kpssType != null).toList();
+    final coveredQuota = structuredPos.fold<int>(0, (sum, p) => sum + p.quota);
+    final posCoversJob = structuredPos.isNotEmpty && coveredQuota >= (job.quotaCount * 0.5);
     final matchingPos = <JobPosition>[];
-    if (structuredPos.isNotEmpty) {
-      for (final pos in structuredPos) {
-        final eduOk = pos.education == null || profile.hasEducationOrAbove(pos.education!);
-        final kpssOk = pos.kpssType == null ||
-            ((profile.kpssScores[pos.kpssType!] ?? -1) >= (pos.minKpss ?? 0));
-        final deptOk = _matchesDepartment(profile.department, pos.departments);
-        if (eduOk && kpssOk && deptOk) matchingPos.add(pos);
-      }
+
+    for (final pos in structuredPos) {
+      final eduOk = pos.education == null || profile.hasEducationOrAbove(pos.education!);
+      final kpssOk = pos.kpssType == null ||
+          ((profile.kpssScores[pos.kpssType!] ?? -1) >= (pos.minKpss ?? 0));
+      if (eduOk && kpssOk) matchingPos.add(pos);
+    }
+
+    if (posCoversJob) {
       if (matchingPos.isEmpty) {
         if (!profile.matchesAnyEducation(job.educationLevels)) {
           reasons.add('Eğitim: ${job.educationLevels.map((e) => e.label).join(' / ')}');
         } else {
-          reasons.add('Alt kadro puan/bölüm şartı sağlamıyor');
+          reasons.add('Kadro KPSS / eğitim şartı sağlamıyor');
         }
       }
     } else {
@@ -85,9 +77,6 @@ class EligibilityMatcher {
         } else {
           reasons.add('KPSS puan türü ilandan kontrol edilmeli');
         }
-      }
-      if (job.requiredDepartments.isNotEmpty && !_matchesDepartment(profile.department, job.requiredDepartments)) {
-        reasons.add('Bölüm: ${job.requiredDepartments.take(2).join(' / ')}');
       }
     }
 
@@ -114,9 +103,6 @@ class EligibilityMatcher {
     if (job.requiresResidence && !job.isNationwide && job.cityCodes.isNotEmpty &&
         (profile.cityCode == null || !job.cityCodes.contains(profile.cityCode))) {
       reasons.add('İkamet: ${job.locationLabel}');
-    }
-    if (job.requiresMilitary && profile.gender == CandidateGender.erkek && !profile.militaryDone) {
-      reasons.add('Askerlik: Tamamlanmış/Muaf');
     }
 
     for (final lic in job.requiredLicenses) {

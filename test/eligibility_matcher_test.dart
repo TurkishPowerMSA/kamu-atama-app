@@ -137,5 +137,30 @@ void main() {
       expect(res.matchingPositions.length, 1);
       expect(res.matchingPositions.first.title, 'Destek Personeli');
     });
+
+    test('falls back to overall job pool when partial sub-positions cover less than half of quota', () {
+      final partialIcisleri = JobListing(
+        id: '5',
+        title: '1170 Sözleşmeli Personel Alacak',
+        institutionName: 'İçişleri Bakanlığı',
+        category: JobCategory.sozlesmeli4b,
+        quotaCount: 1170,
+        publishDate: DateTime(2026, 11, 28),
+        applicationEnd: DateTime(2026, 12, 15),
+        officialSourceUrl: 'https://kamuilan.sbb.gov.tr/',
+        educationLevels: const [EducationLevel.lise, EducationLevel.onlisans, EducationLevel.lisans],
+        kpssRequired: true,
+        kpssRequirements: const {'P94': 60, 'P93': 60, 'P3': 60},
+        positions: const [
+          JobPosition(title: 'Arşiv Uzmanı', summary: 'Arşiv · lisans', quota: 1, education: EducationLevel.lisans, kpssType: 'P3', minKpss: 60),
+        ],
+      );
+      const liseProfile = UserProfile(
+        educationLevels: [EducationLevel.lise],
+        kpssScores: {'P94': 87.7},
+      );
+      final res = EligibilityMatcher.evaluate(liseProfile, partialIcisleri);
+      expect(res.status, MatchStatus.eligible);
+    });
   });
 }

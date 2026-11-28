@@ -252,7 +252,7 @@ def extract_sub_positions(tables: list[list[list[str | None]]]) -> list[dict[str
     return positions[:15]
 
 
-def clean_pdf_summary(full_text: str, max_chars: int = 8000) -> str:
+def clean_pdf_summary(full_text: str) -> str:
     raw = re.sub(r"[ \t]+", " ", full_text)
     raw = re.sub(r"\n{3,}", "\n\n", raw)
     lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
@@ -262,7 +262,7 @@ def clean_pdf_summary(full_text: str, max_chars: int = 8000) -> str:
             merged[-1] = f"{merged[-1]} {ln}"
         else:
             merged.append(ln)
-    return "\n".join(merged)[:max_chars]
+    return "\n".join(merged)
 
 
 def parse_pdf_requirements(full_text: str, tables: list[list[list[str | None]]], title: str, detail_url: str) -> dict[str, Any]:
@@ -270,18 +270,20 @@ def parse_pdf_requirements(full_text: str, tables: list[list[list[str | None]]],
     title_low = _norm_tr(title)
     edus = extract_education_levels(lower, title_low)
     kpss_required, kpss_reqs = extract_kpss_info(full_text, edus)
+    if len(full_text.strip()) < 80:
+        # Taranmış görsel PDF: AI okuyana kadar yanlışlıkla KPSS'siz sayma
+        kpss_required = True
     min_age, max_age = extract_age_bounds(lower)
     depts = extract_departments(lower, title_low)
     positions = extract_sub_positions(tables)
     city_codes, city_names, is_nationwide = extract_cities(f"{title}\n{full_text[:2500]}")
     requires_residence = bool(re.search(r"ikamet\s*(?:ediyor\s*olmak|şartı|etmek)", lower)) and not is_nationwide
-    requires_military = bool(re.search(r"askerlik(?:le|\s*ile)\s*ilişiği\s*(?:bulunmamak|olmamak)", lower))
 
     meta = {
         "_meta": True,
         "departments": depts,
         "residence": requires_residence,
-        "military": requires_military,
+        "highlights": [],
         "ai_verified": False,
     }
     numeric_kpss = {k: v for k, v in kpss_reqs.items() if k.startswith("P")}

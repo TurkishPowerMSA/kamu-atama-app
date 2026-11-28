@@ -2,18 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/constants/turkey_cities.dart';
 import '../../../domain/models/user_profile.dart';
 
-const List<String> commonDepartmentTags = [
-  'Genel / Bölüm Şartsız',
-  'Hukuk',
-  'İİBF / İktisat / Maliye',
-  'Bilgisayar / Bilişim / Yazılım',
-  'Mühendislik',
-  'Sağlık / Hemşirelik',
-  'Eğitim / Öğretmenlik',
-  'Teknik / Elektrik / Makine',
-];
-
-/// Profil ekranının 4 form bölümünü hem mobil sihirbazda hem web grid kartlarında paylaşır.
+/// Profil ekranının 4 sade form bölümünü hem mobil sihirbazda hem web grid kartlarında paylaşır.
 class ProfileStep1Personal extends StatelessWidget {
   const ProfileStep1Personal({
     super.key,
@@ -107,27 +96,23 @@ class ProfileStep2Education extends StatelessWidget {
   const ProfileStep2Education({
     super.key,
     required this.educationLevels,
-    required this.deptCtrl,
     required this.hasKpssScore,
     required this.selectedKpssType,
     required this.kpssScoreCtrl,
     required this.alesCtrl,
     required this.ydsCtrl,
     required this.onToggleEducation,
-    required this.onDepartmentPicked,
     required this.onHasKpssChanged,
     required this.onKpssTypeChanged,
   });
 
   final List<EducationLevel> educationLevels;
-  final TextEditingController deptCtrl;
   final bool hasKpssScore;
   final String selectedKpssType;
   final TextEditingController kpssScoreCtrl;
   final TextEditingController alesCtrl;
   final TextEditingController ydsCtrl;
   final ValueChanged<EducationLevel> onToggleEducation;
-  final ValueChanged<String> onDepartmentPicked;
   final ValueChanged<bool> onHasKpssChanged;
   final ValueChanged<String> onKpssTypeChanged;
 
@@ -136,8 +121,8 @@ class ProfileStep2Education extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('2. Eğitim, Bölüm ve Puanlar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-        const SizedBox(height: 10),
+        const Text('2. Eğitim ve Sınav Puanları', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -150,26 +135,6 @@ class ProfileStep2Education extends StatelessWidget {
           }).toList(),
         ),
         const SizedBox(height: 12),
-        TextField(
-          controller: deptCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Mezuniyet Bölümü / Alanı',
-            hintText: 'Örn: Bilgisayar, Hukuk veya Genel',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: commonDepartmentTags.map((tag) {
-            return ActionChip(
-              label: Text(tag, style: const TextStyle(fontSize: 11)),
-              onPressed: () => onDepartmentPicked(tag),
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 10),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('KPSS Puanım Var'),
@@ -261,12 +226,6 @@ class ProfileStep3Special extends StatelessWidget {
           }).toList(),
         ),
         const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Askerlik Tamamlandı / Muaf'),
-          value: draft.militaryDone,
-          onChanged: (v) => onDraftChanged(draft.copyWith(militaryDone: v)),
-        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Engelli Durumu (EKPSS)'),

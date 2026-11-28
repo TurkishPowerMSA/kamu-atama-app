@@ -1,4 +1,4 @@
-"""Ücretsiz Google Gemini Flash API ile kamu ilanı PDF metinlerini yapısal JSON'a çevirir."""
+"""Ücretsiz Google Gemini Flash API ile tam PDF metnini ve taranmış görselleri analiz eder."""
 
 from __future__ import annotations
 
@@ -23,12 +23,12 @@ GEMINI_MODELS = (
 CACHE_PATH = Path(__file__).resolve().parent / "logs" / "ai_cache.json"
 
 PROMPT_HEADER = (
-    "Aşağıdaki Türk kamu personeli alım ilanlarını analiz et. Her ilan için SADECE geçerli JSON dizisi döndür.\n"
+    "Türk kamu ilanı PDF içeriklerini eksiksiz analiz et. SADECE geçerli JSON dizisi döndür.\n"
     "Şema (her eleman):\n"
     "{\n"
     '  "external_key": "string",\n'
     '  "education_levels": ["ilkokul|lise|onlisans|lisans|yuksek_lisans|doktora"],\n'
-    '  "departments": ["Özel bölüm/fakülte adı varsa listele; tüm bölümlere açıksa []"],\n'
+    '  "departments": ["Özel bölüm/fakülte varsa ekle; tüm bölümlere açıksa []"],\n'
     '  "kpss_required": true/false,\n'
     '  "kpss_requirements": {"P94": 60, "P3": 70, "_ales": 70, "_yds": 70},\n'
     '  "has_interview": true/false/null,\n'
@@ -42,11 +42,12 @@ PROMPT_HEADER = (
     '  "requires_disabled": true/false,\n'
     '  "requires_security_card": true/false,\n'
     '  "requires_residence": true/false,\n'
-    '  "requires_military": true/false,\n'
+    '  "highlights": ["Gereksiz kanun terimleri olmadan 5-7 kısa Türkçe önemli şart maddesi (KPSS, eğitim, yaş, başvuru tarihi/yeri vb.)"],\n'
+    '  "extracted_text": "Görsel PDF ise okunan özet/tam metin, metin zaten verilmişse boş bırak",\n'
     '  "positions": [{"title":"Kadro","quota":1,"education":"lise|onlisans|lisans|yuksek_lisans|doktora","kpss_type":"P94|null","min_kpss":60,"departments":[]}]\n'
     "}\n"
-    "Kurallar: Müfettiş/Kontrolör/Kaymakam/Uzman Yrd./Avukat kesinlikle lisans; Öğretim Üyesi doktora; "
-    "Öğretim Elemanı/Görevlisi lisans/yuksek_lisans. Bölüm şartı yoksa departments=[].\n\n"
+    "Kurallar: Askerlik şartını dikkate alma. Öğretim Üyesi/Elemanı/Akademik ilanlara KPSS'siz gibi davranma (kpss_required=false olsa bile _ales/_yds ekle). "
+    "Müfettiş/Kontrolör/Kaymakam/Uzman Yrd./Avukat kesinlikle lisans; Öğretim Üyesi doktora. Çok kadrolu ilanlarda Lise/Önlisans/Lisans kadrolarının TÜMÜNÜ positions dizisine yaz.\n\n"
 )
 
 
@@ -64,45 +65,41 @@ def save_ai_cache(cache: dict[str, Any]) -> None:
     CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _call_gemini(prompt: str, api_keys: list[str]) -> list[dict[str, Any]] | None:
+def _call_gemini(parts: list[dict[str, Any]], api_keys: list[str]) -> list[dict[str, Any]] | None:
     body = json.dumps({
-        "contents": [{"parts": [{"text": prompt}]}],
+        "contents": [{"parts": parts}],
         "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
     }).encode("utf-8")
 
     for key_idx, api_key in enumerate(api_keys, start=1):
         for model in GEMINI_MODELS:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            for attempt in range(2):
-                req = urllib.request.Request(
-                    url,
-                    data=body,
-                    method="POST",
-                    headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-                )
-                try:
-                    with urllib.request.urlopen(req, timeout=35) as resp:
-                        res = json.loads(resp.read().decode("utf-8"))
-                    txt = res["candidates"][0]["content"]["parts"][0]["text"]
-                    parsed = json.loads(txt)
-                    if isinstance(parsed, list):
-                        return parsed
-                    if isinstance(parsed, dict):
-                        return [parsed]
-                except urllib.error.HTTPError as err:
-                    if err.code in (429, 403, 503) and attempt == 0:
-                        logger.warning("[AI][gemini] ⚠️ Key#%d %s limiti/yoğun (%s), sonraki modele geçiliyor...", key_idx, model, err.code)
-                        break
-                    if err.code in (429, 403):
-                        logger.warning("[AI][gemini] ⚠️ Key#%d limiti doldu, yedek anahtara geçiliyor...", key_idx)
-                        break
-                    if err.code == 404:
-                        break
-                    logger.warning("[AI][gemini] ⚠️ HTTP %s (%s)", err.code, model)
-                    break
-                except Exception as exc:
-                    logger.warning("[AI][gemini] ⚠️ AI okuma hatası (%s), sonraki modele geçiliyor: %s", model, exc)
-                    break
+            req = urllib.request.Request(
+                url,
+                data=body,
+                method="POST",
+                headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=50) as resp:
+                    res = json.loads(resp.read().decode("utf-8"))
+                txt = res["candidates"][0]["content"]["parts"][0]["text"]
+                parsed = json.loads(txt)
+                if isinstance(parsed, list):
+                    return parsed
+                if isinstance(parsed, dict):
+                    return [parsed]
+            except urllib.error.HTTPError as err:
+                if err.code in (429, 403, 503):
+                    logger.warning("[AI][gemini] ⚠️ Key#%d %s limiti/yoğun (%s), sonraki modele geçiliyor...", key_idx, model, err.code)
+                    continue
+                if err.code == 404:
+                    continue
+                logger.warning("[AI][gemini] ⚠️ HTTP %s (%s)", err.code, model)
+                continue
+            except Exception as exc:
+                logger.warning("[AI][gemini] ⚠️ AI okuma hatası (%s), sonraki modele geçiliyor: %s", model, exc)
+                continue
     return None
 
 
@@ -142,17 +139,22 @@ def _merge_ai_record(rec: dict[str, Any], ai: dict[str, Any]) -> None:
     if isinstance(ai.get("requires_security_card"), bool):
         rec["requires_security_card"] = ai["requires_security_card"]
 
+    ext_txt = str(ai.get("extracted_text") or "").strip()
+    if ext_txt and len((rec.get("summary_notes") or "").strip()) < 80:
+        rec["summary_notes"] = ext_txt
+
+    highlights = [str(h).strip() for h in (ai.get("highlights") or []) if str(h).strip()][:8]
     meta = {
         "_meta": True,
         "departments": [str(d) for d in (ai.get("departments") or []) if str(d).strip()],
         "residence": bool(ai.get("requires_residence", False)),
-        "military": bool(ai.get("requires_military", False)),
+        "highlights": highlights,
         "ai_verified": True,
     }
     raw_pos = ai.get("positions")
     if isinstance(raw_pos, list) and raw_pos:
         pos_list = []
-        for p in raw_pos[:15]:
+        for p in raw_pos[:25]:
             if not isinstance(p, dict):
                 continue
             pos_list.append({
@@ -180,8 +182,31 @@ def _collect_api_keys() -> list[str]:
     return [k for k in raw_items if not (k in seen or seen.add(k))]
 
 
+def _build_batches(pending: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Taranmış görsel PDF'ler ve büyük (>8000 kar) PDF'ler tekli, küçükler 4'erli paketlenir."""
+    batches: list[list[dict[str, Any]]] = []
+    cur: list[dict[str, Any]] = []
+    cur_chars = 0
+    for rec in pending:
+        txt_len = len(rec.get("summary_notes") or "")
+        has_img = bool(rec.get("_scan_images"))
+        if has_img or txt_len > 8000:
+            if cur:
+                batches.append(cur)
+                cur, cur_chars = [], 0
+            batches.append([rec])
+        else:
+            if len(cur) >= 4 or cur_chars + txt_len > 24000:
+                batches.append(cur)
+                cur, cur_chars = [], 0
+            cur.append(rec)
+            cur_chars += txt_len
+    if cur:
+        batches.append(cur)
+    return batches
+
+
 def enrich_records_with_ai(records: list[dict[str, Any]], force_all: bool = False) -> int:
-    """Yeni/güncellenmemiş ilanları 4'lü batchler halinde Gemini Flash'a okutur."""
     api_keys = _collect_api_keys()
     if not api_keys:
         logger.info("[AI][enrich] ℹ️ GEMINI_API_KEY yok; güçlendirilmiş kural motoru ile devam ediliyor.")
@@ -204,15 +229,18 @@ def enrich_records_with_ai(records: list[dict[str, Any]], force_all: bool = Fals
     if not pending:
         return cached_applied
 
-    logger.info("[AI][enrich] 🤖 %d yeni ilan Gemini Flash ile analiz ediliyor...", len(pending))
+    batches = _build_batches(pending)
+    logger.info("[AI][enrich] 🤖 %d ilan (%d paket) tam metin/görsel olarak Gemini Flash ile analiz ediliyor...", len(pending), len(batches))
     solved = 0
-    for idx in range(0, len(pending), 4):
-        batch = pending[idx : idx + 4]
-        items_text = "\n---\n".join(
-            f"KEY: {r['external_key']}\nBASLIK: {r['institution_name']} - {r['title']}\nMETIN:\n{(r.get('summary_notes') or '')[:4200]}"
-            for r in batch
-        )
-        res_list = _call_gemini(PROMPT_HEADER + items_text, api_keys)
+    for b_idx, batch in enumerate(batches):
+        parts: list[dict[str, Any]] = [{"text": PROMPT_HEADER}]
+        for r in batch:
+            full_txt = (r.get("summary_notes") or "").strip()
+            parts.append({"text": f"\n---\nKEY: {r['external_key']}\nBASLIK: {r['institution_name']} - {r['title']}\nMETIN:\n{full_txt or '(Taranmış görsel PDF aşağıda)'}"})
+            for img_b64 in r.get("_scan_images") or []:
+                parts.append({"inline_data": {"mime_type": "image/png", "data": img_b64}})
+
+        res_list = _call_gemini(parts, api_keys)
         if res_list:
             by_key = {str(item.get("external_key")): item for item in res_list if isinstance(item, dict)}
             for r in batch:
@@ -222,8 +250,8 @@ def enrich_records_with_ai(records: list[dict[str, Any]], force_all: bool = Fals
                     cache[r["external_key"]] = ai_item
                     solved += 1
             save_ai_cache(cache)
-        if idx + 4 < len(pending):
-            time.sleep(3.5)
+        if b_idx + 1 < len(batches):
+            time.sleep(2.5)
 
     logger.info("[AI][enrich] ✅ %d yeni ilan AI ile doğrulandı", solved)
     return cached_applied + solved

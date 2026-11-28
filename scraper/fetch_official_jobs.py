@@ -213,6 +213,7 @@ def fetch_kamuilan_listings(
             ext_key = hashlib.sha256(norm_key.encode("utf-8")).hexdigest()[:24]
             pdf_path = os.path.join(tmp_dir, f"{ext_key}.pdf")
             parsed: dict[str, Any] = {}
+            scan_images: list[str] = []
             try:
                 subprocess.run(
                     [CURL_BIN, "-skL", "--max-time", "15", "-b", cj, "-e", BASE_URL, "-o", pdf_path, det_url],
@@ -224,10 +225,14 @@ def fetch_kamuilan_listings(
                     with fitz.open(pdf_path) as doc:
                         full_text = "\n".join(p.get_text("text") for p in doc)
                         tables: list[list[list[str | None]]] = []
-                        for p in doc[:2]:
+                        for p in doc[:3]:
                             for tb in p.find_tables().tables:
                                 tables.append(tb.extract())
                         parsed = parse_pdf_requirements(full_text, tables, f"{inst} {title}", det_url)
+                        if len(full_text.strip()) < 80:
+                            for p in doc[:3]:
+                                pix = p.get_pixmap(dpi=130)
+                                scan_images.append(base64.b64encode(pix.tobytes("png")).decode("ascii"))
             except Exception as exc:
                 logger.warning("[SCRAPER][pdf] ⚠️ PDF okunamadı (%s): %s", inst, exc)
             finally:
@@ -253,6 +258,7 @@ def fetch_kamuilan_listings(
                 "is_cancelled": False,
                 "is_active": True,
                 **parsed,
+                **({"_scan_images": scan_images} if scan_images else {}),
             }
             records.append(rec)
             logger.info("[SCRAPER][%d] ✅ %s — %s", len(records), inst[:30], final_title[:55])
@@ -283,7 +289,7 @@ def save_outputs(records: list[dict[str, Any]], logos_b64: dict[str, str]) -> No
     supabase_url = os.getenv("SUPABASE_URL", DEFAULT_JOBS_DB_URL).rstrip("/")
     sync_key = os.getenv("SCRAPER_SYNC_KEY", "")
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-    payload_rows = [{k: v for k, v in r.items() if k not in ("id", "city_names")} for r in records]
+    payload_rows = [{k: v for k, v in r.items() if k not in ("id", "city_names", "_scan_images")} for r in records]
 
     if sync_key:
         fn_url = f"{supabase_url}/functions/v1/sync-jobs"

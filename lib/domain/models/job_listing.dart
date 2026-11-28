@@ -118,7 +118,7 @@ class JobListing {
     this.requiresDisabled = false,
     this.requiresSecurityCard = false,
     this.requiresResidence = false,
-    this.requiresMilitary = false,
+    this.highlights = const [],
     this.aiVerified = false,
     this.positions = const [],
     this.sourceName = 'SBB Kamu İlan',
@@ -159,7 +159,7 @@ class JobListing {
   final bool requiresDisabled;
   final bool requiresSecurityCard;
   final bool requiresResidence;
-  final bool requiresMilitary;
+  final List<String> highlights;
   final bool aiVerified;
   final List<JobPosition> positions;
   final String officialSourceUrl;
@@ -180,7 +180,13 @@ class JobListing {
 
   String get kpssSummaryLabel {
     if (!kpssRequired) {
-      if (minAlesScore != null) return 'ALES ${minAlesScore!.toStringAsFixed(0)}+';
+      if (category == JobCategory.akademik) {
+        final parts = <String>[
+          if (minAlesScore != null) 'ALES ${minAlesScore!.toStringAsFixed(0)}+',
+          if (minYdsScore != null) 'YDS ${minYdsScore!.toStringAsFixed(0)}+',
+        ];
+        return parts.isNotEmpty ? parts.join(' · ') : 'Akademik Şartlı';
+      }
       return "KPSS'siz";
     }
     if (kpssRequirements.isNotEmpty) {
@@ -276,7 +282,7 @@ class JobListing {
       requiresDisabled: (row['requires_disabled'] as bool?) ?? false,
       requiresSecurityCard: (row['requires_security_card'] as bool?) ?? false,
       requiresResidence: (meta?['residence'] as bool?) ?? false,
-      requiresMilitary: (meta?['military'] as bool?) ?? false,
+      highlights: ((meta?['highlights'] as List?) ?? []).map((e) => e.toString()).toList(),
       aiVerified: (meta?['ai_verified'] as bool?) ?? false,
       positions: parsedPositions,
       officialSourceUrl: (row['official_source_url'] as String?) ?? 'https://kamuilan.sbb.gov.tr/',

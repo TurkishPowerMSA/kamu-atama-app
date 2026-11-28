@@ -6,7 +6,7 @@ import '../../../domain/use_cases/eligibility_matcher.dart';
 import '../../core/app_state.dart';
 import '../../core/theme/app_theme.dart';
 
-/// İlan detay alt sayfası: şart analizi, alt kadrolar, PDF tam metni + kopyala ve sabit alt buton çubuğu.
+/// İlan detay alt sayfası: sade önemli şart özeti, açılır tam PDF metni, alt kadrolar ve sabit alt buton çubuğu.
 void showJobDetailSheet(
   BuildContext context,
   AppController controller,
@@ -66,7 +66,6 @@ void showJobDetailSheet(
                               if (job.minHeightCm != null) _InfoChip('Boy ${job.minHeightCm}+ cm'),
                               if (job.maxAge != null) _InfoChip('Maks ${job.maxAge} yaş'),
                               if (job.requiresResidence) const _InfoChip('İkamet Şartı'),
-                              if (job.requiresMilitary) const _InfoChip('Askerlik Şartı'),
                               if (job.aiVerified) const _InfoChip('AI Doğrulandı'),
                             ],
                           ),
@@ -107,8 +106,32 @@ void showJobDetailSheet(
                               ],
                             ),
                           ),
+                          if (job.highlights.isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: sem.chipBg.withValues(alpha: 0.45),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: sem.cardBorder),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('Önemli Başvuru Şartları (Özet)', style: TextStyle(fontWeight: FontWeight.w800)),
+                                  const SizedBox(height: 6),
+                                  ...job.highlights.map(
+                                    (h) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Text('• $h', style: const TextStyle(fontSize: 13, height: 1.35)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           if (job.positions.isNotEmpty) ...[
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 14),
                             Text('İlan Alt Kadroları (${job.positions.length})', style: const TextStyle(fontWeight: FontWeight.w700)),
                             const SizedBox(height: 8),
                             ...job.positions.map((pos) {
@@ -139,37 +162,48 @@ void showJobDetailSheet(
                               );
                             }),
                           ],
-                          if (job.summaryNotes != null && job.summaryNotes!.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          const SizedBox(height: 12),
+                          if (job.summaryNotes != null && job.summaryNotes!.isNotEmpty)
+                            ExpansionTile(
+                              tilePadding: EdgeInsets.zero,
+                              initiallyExpanded: job.highlights.isEmpty,
+                              title: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text('Tam PDF Metni', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      await Clipboard.setData(ClipboardData(text: job.summaryNotes!));
+                                      if (context.mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('İlan metni panoya kopyalandı')),
+                                        );
+                                      }
+                                    },
+                                    icon: const Icon(Icons.copy, size: 15),
+                                    label: const Text('Kopyala'),
+                                  ),
+                                ],
+                              ),
                               children: [
-                                const Text('İlan Tam Metni ve Şartlar', style: TextStyle(fontWeight: FontWeight.w700)),
-                                TextButton.icon(
-                                  onPressed: () async {
-                                    await Clipboard.setData(ClipboardData(text: job.summaryNotes!));
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('İlan metni panoya kopyalandı')),
-                                      );
-                                    }
-                                  },
-                                  icon: const Icon(Icons.copy, size: 15),
-                                  label: const Text('Metni Kopyala'),
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: sem.chipBg.withValues(alpha: 0.4),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: sem.cardBorder),
+                                  ),
+                                  child: SelectableText(job.summaryNotes!, style: const TextStyle(height: 1.45, fontSize: 12.5)),
                                 ),
                               ],
+                            )
+                          else
+                            const Text(
+                              'Not: Bu ilanın PDF dosyası görsel/taranmış biçimde olduğu için ham metin bulunmuyor; SBB Kamu İlan sayfasından inceleyebilirsiniz.',
+                              style: TextStyle(fontSize: 12),
                             ),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: sem.chipBg.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: sem.cardBorder),
-                              ),
-                              child: SelectableText(job.summaryNotes!, style: const TextStyle(height: 1.45, fontSize: 12.5)),
-                            ),
-                          ],
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 14),
                           const Text('Başvuru Takip Durumum', style: TextStyle(fontWeight: FontWeight.w700)),
                           const SizedBox(height: 8),
                           Wrap(
