@@ -18,10 +18,9 @@
   - `lib/domain/models/job_listing.dart`
   - `lib/domain/use_cases/eligibility_matcher.dart`
 - **Veri Katmanı:**
-  - `assets/data/jobs_snapshot.json`
   - `lib/data/services/local_storage_service.dart`
   - `lib/data/services/supabase_auth_service.dart` (DB2 Auth/Google OAuth/Profil + DB1 `admin-jobs` Edge Function)
-  - `lib/data/repositories/job_repository.dart` (DB1 İlan sorguları)
+  - `lib/data/repositories/job_repository.dart` (Yalnızca DB1 canlı ilan sorguları)
 - **Arayüz (UI — Mobil + Responsive Web):**
   - `lib/ui/core/theme/app_theme.dart`
   - `lib/ui/core/app_state.dart`

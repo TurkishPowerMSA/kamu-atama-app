@@ -181,8 +181,19 @@ class HomeScreen extends StatelessWidget {
                         padding: const EdgeInsets.all(16),
                         child: Row(
                           children: [
-                            const Expanded(child: Text('Profil bilgilerini tamamladığında sana uygun ilanlar doğrudan burada görünecek.')),
-                            TextButton(onPressed: () => controller.setTab(3), child: const Text('Profil Kur')),
+                            Expanded(
+                              child: Text(
+                                controller.jobs.isEmpty
+                                    ? 'Henüz canlı ilan bulunmuyor. Yönetici ilan eklediğinde veya tarayıcı çalıştığında ilanlar burada görünür.'
+                                    : 'Profil bilgilerini tamamladığında sana uygun ilanlar doğrudan burada görünecek.',
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: controller.jobs.isEmpty
+                                  ? controller.refreshJobs
+                                  : () => controller.setTab(3),
+                              child: Text(controller.jobs.isEmpty ? 'Yenile' : 'Profil Kur'),
+                            ),
                           ],
                         ),
                       ),

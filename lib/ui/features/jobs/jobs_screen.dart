@@ -341,9 +341,22 @@ class _JobsScreenState extends State<JobsScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('Seçili kriterlere uyan ilan bulunamadı.'),
+                      Text(
+                        widget.controller.jobs.isEmpty
+                            ? 'Henüz aktif ilan bulunmuyor.'
+                            : 'Seçili kriterlere uyan ilan bulunamadı.',
+                      ),
                       const SizedBox(height: 8),
-                      TextButton(onPressed: _clearFilters, child: const Text('Filtreleri Sıfırla')),
+                      TextButton(
+                        onPressed: widget.controller.jobs.isEmpty
+                            ? widget.controller.refreshJobs
+                            : _clearFilters,
+                        child: Text(
+                          widget.controller.jobs.isEmpty
+                              ? 'Yenile'
+                              : 'Filtreleri Sıfırla',
+                        ),
+                      ),
                     ],
                   ),
                 )

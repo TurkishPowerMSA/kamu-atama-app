@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/use_cases/eligibility_matcher.dart';
 import '../../core/theme/app_theme.dart';
@@ -158,17 +157,10 @@ class _InstitutionAvatar extends StatelessWidget {
       child: Text(letter, style: const TextStyle(fontWeight: FontWeight.w700)),
     );
     if (logoUrl == null || logoUrl!.isEmpty) return fallback;
-    var resolvedUrl = logoUrl!;
-    if (kIsWeb && resolvedUrl.contains('kamuilan.sbb.gov.tr/ilan_dosyalar/logolar/')) {
-      final fname = Uri.tryParse(resolvedUrl)?.pathSegments.lastOrNull;
-      if (fname != null && fname.isNotEmpty) {
-        resolvedUrl = '/logos/$fname';
-      }
-    }
 
     return ClipOval(
       child: Image.network(
-        resolvedUrl,
+        logoUrl!,
         width: 36,
         height: 36,
         fit: BoxFit.cover,

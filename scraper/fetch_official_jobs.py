@@ -272,10 +272,10 @@ def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str]) -> di
 
 def save_outputs(records: list[dict[str, Any]], logos_b64: dict[str, str]) -> None:
     snapshot_out = os.getenv("SNAPSHOT_OUT")
-    snapshot_path = Path(snapshot_out) if snapshot_out else Path(__file__).resolve().parent.parent / "assets" / "data" / "jobs_snapshot.json"
+    snapshot_path = Path(snapshot_out) if snapshot_out else LOG_DIR / "last_snapshot.json"
     snapshot_path.parent.mkdir(parents=True, exist_ok=True)
     snapshot_path.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("[SCRAPER][save_outputs] ✅ Yerel snapshot yazıldı: %s (%d ilan)", snapshot_path, len(records))
+    logger.info("[SCRAPER][save_outputs] ✅ Önbellek log yazıldı: %s (%d ilan)", snapshot_path, len(records))
 
     supabase_url = os.getenv("SUPABASE_URL", DEFAULT_JOBS_DB_URL).rstrip("/")
     sync_key = os.getenv("SCRAPER_SYNC_KEY", "")
