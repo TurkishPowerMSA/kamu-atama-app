@@ -14,11 +14,11 @@ from typing import Any
 logger = logging.getLogger("kamuilan_scraper")
 
 GEMINI_MODELS = (
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
+    "gemini-3.5-flash",
     "gemini-flash-lite-latest",
+    "gemini-3.6-flash",
 )
 CACHE_PATH = Path(__file__).resolve().parent / "logs" / "ai_cache.json"
 
@@ -81,7 +81,7 @@ def _call_gemini(prompt: str, api_keys: list[str]) -> list[dict[str, Any]] | Non
                     headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
                 )
                 try:
-                    with urllib.request.urlopen(req, timeout=60) as resp:
+                    with urllib.request.urlopen(req, timeout=35) as resp:
                         res = json.loads(resp.read().decode("utf-8"))
                     txt = res["candidates"][0]["content"]["parts"][0]["text"]
                     parsed = json.loads(txt)
@@ -90,20 +90,19 @@ def _call_gemini(prompt: str, api_keys: list[str]) -> list[dict[str, Any]] | Non
                     if isinstance(parsed, dict):
                         return [parsed]
                 except urllib.error.HTTPError as err:
-                    if err.code in (429, 403) and attempt == 0:
-                        logger.warning("[AI][gemini] ⚠️ Key#%d %s limiti (%s), bekleniyor...", key_idx, model, err.code)
-                        time.sleep(6)
-                        continue
+                    if err.code in (429, 403, 503) and attempt == 0:
+                        logger.warning("[AI][gemini] ⚠️ Key#%d %s limiti/yoğun (%s), sonraki modele geçiliyor...", key_idx, model, err.code)
+                        break
                     if err.code in (429, 403):
                         logger.warning("[AI][gemini] ⚠️ Key#%d limiti doldu, yedek anahtara geçiliyor...", key_idx)
                         break
                     if err.code == 404:
                         break
                     logger.warning("[AI][gemini] ⚠️ HTTP %s (%s)", err.code, model)
-                    return None
+                    break
                 except Exception as exc:
-                    logger.warning("[AI][gemini] ⚠️ AI okuma hatası (%s): %s", model, exc)
-                    return None
+                    logger.warning("[AI][gemini] ⚠️ AI okuma hatası (%s), sonraki modele geçiliyor: %s", model, exc)
+                    break
     return None
 
 

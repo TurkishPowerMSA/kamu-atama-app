@@ -253,9 +253,16 @@ def extract_sub_positions(tables: list[list[list[str | None]]]) -> list[dict[str
 
 
 def clean_pdf_summary(full_text: str, max_chars: int = 8000) -> str:
-    lines = [re.sub(r"\s+", " ", ln).strip() for ln in full_text.splitlines()]
-    non_empty = [ln for ln in lines if ln]
-    return "\n".join(non_empty)[:max_chars]
+    raw = re.sub(r"[ \t]+", " ", full_text)
+    raw = re.sub(r"\n{3,}", "\n\n", raw)
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    merged: list[str] = []
+    for ln in lines:
+        if merged and len(ln) < 28 and not re.match(r"^(\d+[\.\)]|[IVX]+\s*-|[a-zçğıöşü]\)|-|\*)", ln):
+            merged[-1] = f"{merged[-1]} {ln}"
+        else:
+            merged.append(ln)
+    return "\n".join(merged)[:max_chars]
 
 
 def parse_pdf_requirements(full_text: str, tables: list[list[list[str | None]]], title: str, detail_url: str) -> dict[str, Any]:
