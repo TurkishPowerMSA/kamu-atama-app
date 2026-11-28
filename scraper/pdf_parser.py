@@ -48,19 +48,26 @@ CERT_PATTERNS: list[tuple[str, str]] = [
 EDU_PATTERNS: list[tuple[str, str]] = [
     ("ilkokul", r"\b(?:ilköğretim|ilkokul|ortaokul)\b"),
     ("lise", r"\b(?:ortaöğretim|lise\s*ve\s*dengi|lise\s*mezun)\b"),
-    ("onlisans", r"\b(?:ön\s*lisans|önlisans)\b"),
-    ("lisans", r"\b(?<!ön\s)(?<!ön)lisans\s*(?:mezun|düzey|program|bölüm)"),
-    ("yuksek_lisans", r"\byüksek\s*lisans\b"),
+    ("onlisans", r"\b(?:ön\s*lisans|önlisans|iki\s*yıllık\s*yüksekokul)\b"),
+    ("lisans", r"\b(?<!ön\s)(?<!ön)lisans\b|\b4\s*yıllık\b|\bdört\s*yıllık\b|\bfakülte(?:lerin|lerden|si)?\b|\byükseköğrenim\b"),
+    ("yuksek_lisans", r"\byüksek\s*lisans\b|\btezli\s*yüksek\b"),
     ("doktora", r"\bdoktora\b"),
+]
+
+DEPT_HINTS: list[tuple[str, str]] = [
+    ("Hukuk", r"\bhukuk\s*fakülte|\bhukuk\s*bölüm|\bavukatlık\s*ruhsat"),
+    ("İİBF / SBF / İktisat / Maliye", r"\biktisadi\s*ve\s*idari|\bsiyasal\s*bilgiler|\bişletme\b|\bmaliye\b|\biktisat\b|\bkamu\s*yönetimi"),
+    ("Mühendislik", r"\bmühendislik\s*fakülte|\bmühendislik\s*bölüm|\bbilgisayar\s*mühendis|\byazılım\s*mühendis|\binşaat\s*mühendis"),
+    ("Bilişim / Bilgisayar", r"\bbilgisayar\s*programcılığ|\bbilişim\s*sistem|\byazılım\s*geliştir"),
+    ("Sağlık / Hemşirelik", r"\bhemşirelik\b|\bebelik\b|\bsağlık\s*bilimleri|\btıp\s*fakülte|\beczacılık\b"),
 ]
 
 
 def _norm_tr(text: str) -> str:
-    return text.replace("İ", "i").replace("I", "ı").lower()
+    return text.replace("İ", "i").replace("I", "ı").replace("\u0307", "").lower()
 
 
 def extract_interview_flag(lower_text: str) -> bool | None:
-    """Olumsuzlama ifadelerini yakalayarak mülakat/sözlü sınav durumunu döndürür."""
     no_interview = re.search(
         r"(?:yazılı\s*(?:ve/?veya)?\s*)?(?:sözlü|mülakat)\s*(?:sınav[ıi]?)?\s*"
         r"(?:yapılmaksızın|yapılmadan|olmaksızın|uygulanmaksızın)",
@@ -75,73 +82,76 @@ def extract_interview_flag(lower_text: str) -> bool | None:
     return None
 
 
-def extract_kpss_info(text: str) -> tuple[bool, dict[str, float]]:
-    """KPSS gerekliliğini ve puan türü -> taban puan haritasını döndürür."""
+def extract_kpss_info(text: str, edus: list[str]) -> tuple[bool, dict[str, float]]:
+    """Tüm KPSS türlerini (P1-P121), ALES ve YDS tabanlarını çıkarır."""
     lower = _norm_tr(text)
     if re.search(r"kpss\s*(?:şartı\s*aranmamaktadır|puanı\s*olmadan|aranmaz|gerekmemektedir)", lower):
-        return False, {}
+        scores: dict[str, float] = {}
+        _extract_ales_yds(lower, scores)
+        return False, scores
 
-    scores: dict[str, float] = {}
-    for ptype in ("P3", "P93", "P94", "P10", "P121", "P1", "P2"):
-        num_part = ptype[1:]
-        pattern = rf"KPSS\s*P\s*0?{num_part}\b[^.\n]{{0,90}}?en\s*az\s*\(?(\d{{2,3}}(?:[.,]\d+)?)\)?"
-        matches = re.findall(pattern, text, flags=re.I)
-        if matches:
-            vals = [float(m.replace(",", ".")) for m in matches if 40 <= float(m.replace(",", ".")) <= 100]
-            if vals:
-                scores[ptype] = min(vals)
-        elif re.search(rf"KPSS\s*P\s*0?{num_part}\b", text, flags=re.I):
-            scores[ptype] = 50.0 if ptype in ("P94", "P93", "P3") and "en az (50)" in lower else 60.0
+    scores = {}
+    for m in re.finditer(r"\bKPSS\s*[-]?\s*P\s*0?(\d{1,3})\b", text, flags=re.I):
+        ptype = f"P{int(m.group(1))}"
+        tail = text[m.end() : m.end() + 100]
+        score_m = re.search(r"en\s*az\s*\(?(\d{2,3}(?:[.,]\d+)?)\)?", tail, flags=re.I)
+        if score_m:
+            val = float(score_m.group(1).replace(",", "."))
+            if 40 <= val <= 100:
+                scores[ptype] = min(scores.get(ptype, 100.0), val)
+        elif ptype not in scores:
+            scores[ptype] = 50.0 if "en az (50)" in lower else (70.0 if int(m.group(1)) >= 4 and int(m.group(1)) <= 90 else 60.0)
 
     if not scores:
         generic = re.search(r"KPSS[^.\n]{0,60}?en\s*az\s*\(?(\d{2})\)?\s*puan", text, flags=re.I)
         if generic:
             val = float(generic.group(1))
-            if "ortaöğretim" in lower or "lise" in lower:
+            if "lise" in edus:
                 scores["P94"] = val
-            if "ön lisans" in lower or "önlisans" in lower:
+            if "onlisans" in edus:
                 scores["P93"] = val
-            if re.search(r"\blisans\b", lower):
+            if "lisans" in edus:
                 scores["P3"] = val
 
-    kpss_required = bool(scores) or ("kpss" in lower and "kpss'siz" not in lower)
+    _extract_ales_yds(lower, scores)
+    kpss_required = any(k.startswith("P") for k in scores) or ("kpss" in lower and "kpss'siz" not in lower)
     return kpss_required, scores
+
+
+def _extract_ales_yds(lower: str, scores: dict[str, float]) -> None:
+    ales_m = re.search(r"ales[^.\n]{0,70}?(?:en\s*az\s*\(?(\d{2})\)?|(\d{2})\s*puan)", lower)
+    if ales_m:
+        val = float(ales_m.group(1) or ales_m.group(2))
+        if 50 <= val <= 100:
+            scores["_ales"] = val
+    yds_m = re.search(r"(?:yds|yökdil|e-yds|yabancı\s*dil)[^.\n]{0,70}?en\s*az\s*\(?(\d{2})\)?", lower)
+    if yds_m:
+        val = float(yds_m.group(1))
+        if 35 <= val <= 100:
+            scores["_yds"] = val
 
 
 def extract_age_bounds(lower: str) -> tuple[int | None, int | None]:
     min_age = None
     max_age = None
-
     m_min = re.search(r"(\d{2})\s*(?:\([^)]+\)\s*)?yaşını\s*(?:tamamlamış|doldurmuş)", lower)
-    if m_min:
-        v = int(m_min.group(1))
-        if 15 <= v <= 30:
-            min_age = v
+    if m_min and 15 <= int(m_min.group(1)) <= 30:
+        min_age = int(m_min.group(1))
     m_min_day = re.search(r"(\d{2})\s*(?:\([^)]+\)\s*)?yaşından\s*gün\s*almış", lower)
-    if m_min_day:
-        v = int(m_min_day.group(1))
-        if 15 <= v <= 30:
-            min_age = max(min_age or 0, v - 1)
-
+    if m_min_day and 15 <= int(m_min_day.group(1)) <= 30:
+        min_age = max(min_age or 0, int(m_min_day.group(1)) - 1)
     m_max_exact = re.search(r"(\d{2})\s*(?:\([^)]+\)\s*)?yaşını\s*(?:bitirmemiş|doldurmamış)", lower)
-    if m_max_exact:
-        v = int(m_max_exact.group(1))
-        if 20 <= v <= 65:
-            max_age = v
-
+    if m_max_exact and 20 <= int(m_max_exact.group(1)) <= 65:
+        max_age = int(m_max_exact.group(1))
     m_max_day = re.search(r"(\d{2})\s*(?:\([^)]+\)\s*)?yaşından\s*gün\s*almamış", lower)
-    if m_max_day:
-        v = int(m_max_day.group(1))
-        if 20 <= v <= 65:
-            max_age = min(max_age or 99, v - 1)
-
+    if m_max_day and 20 <= int(m_max_day.group(1)) <= 65:
+        max_age = min(max_age or 99, int(m_max_day.group(1)) - 1)
     return min_age, max_age
 
 
 def extract_height_cm(lower: str) -> int | None:
-    """'Boyacı' gibi kelimeleri eleleyerek sadece gerçek cm boy şartını yakalar."""
     m = re.search(r"(?:en\s*az\s*)?(1\d{2}|20\d)\s*cm(?:\s*(?:ve\s*üzeri|boyunda|uzunluğunda))?", lower)
-    if m and ("boy" in lower or "santim" in lower or "cm" in m.group(0)):
+    if m and ("boy" in lower or "santim" in lower):
         return int(m.group(1))
     return None
 
@@ -160,13 +170,30 @@ def extract_licenses(text: str) -> list[str]:
     return found
 
 
-def extract_certificates(lower: str) -> list[str]:
-    return [name for name, pat in CERT_PATTERNS if re.search(pat, lower, flags=re.I)]
-
-
-def extract_education_levels(lower: str) -> list[str]:
+def extract_education_levels(lower: str, title_lower: str) -> list[str]:
     levels = [key for key, pat in EDU_PATTERNS if re.search(pat, lower, flags=re.I)]
-    return levels if levels else ["lise"]
+    if "öğretim üyesi" in title_lower and "doktora" not in levels:
+        levels = ["doktora"]
+    elif any(k in title_lower for k in ("öğretim elemanı", "öğretim görevlisi", "araştırma görevlisi")):
+        if not any(l in levels for l in ("lisans", "yuksek_lisans", "doktora")):
+            levels = ["lisans", "yuksek_lisans"]
+    elif any(k in title_lower for k in ("müfettiş", "kontrolör", "uzman yardımc", "kaymakam", "avukat", "mühendis", "bilişim")):
+        levels = [l for l in levels if l in ("lisans", "yuksek_lisans", "doktora")] or ["lisans"]
+
+    if not levels:
+        return ["lisans"] if ("bölüm" in lower or "mezun" in lower) else ["lise"]
+    return levels
+
+
+def extract_departments(lower: str, title_lower: str) -> list[str]:
+    depts = [name for name, pat in DEPT_HINTS if re.search(pat, lower, flags=re.I)]
+    if "avukat" in title_lower and "Hukuk" not in depts:
+        depts.append("Hukuk")
+    if ("öğretim üyesi" in title_lower or "öğretim elemanı" in title_lower) and "Akademik / İlgili Anabilim Dalı" not in depts:
+        depts.append("Akademik / İlgili Anabilim Dalı")
+    if ("müfettiş" in title_lower or "kontrolör" in title_lower) and not depts:
+        depts.append("Hukuk / İİBF / SBF / İlgili 4 Yıllık Fakülte")
+    return depts
 
 
 def extract_sgk_days(lower: str) -> int:
@@ -174,9 +201,7 @@ def extract_sgk_days(lower: str) -> int:
     if m_days:
         return int(m_days.group(1) or m_days.group(2))
     m_years = re.search(r"(\d+)\s*yıl\s*(?:sgk|mesleki\s*deneyim|çalışmış)", lower)
-    if m_years:
-        return int(m_years.group(1)) * 365
-    return 0
+    return int(m_years.group(1)) * 365 if m_years else 0
 
 
 def extract_cities(title_and_head: str) -> tuple[list[int], list[str], bool]:
@@ -192,20 +217,21 @@ def extract_cities(title_and_head: str) -> tuple[list[int], list[str], bool]:
     return codes[:10], names[:10], len(codes) == 0
 
 
-def extract_application_url(text: str, fallback_url: str) -> str:
+def extract_application_url(text: str) -> str:
+    """Dışarıdan 404 veren ilanDetay.aspx yerine gerçek başvuru linkini veya SBB ana sayfasını döner."""
     for pat in (
         r"https?://(?:isealim)?kariyerkapisi\.[a-z.]+[^\s)\"'>]*",
         r"https?://esube\.iskur\.gov\.tr[^\s)\"'>]*",
         r"https?://[a-z0-9.-]+\.(?:gov|edu|bel)\.tr[^\s)\"'>]*",
     ):
-        m = re.search(pat, text, flags=re.I)
-        if m:
-            return m.group(0).rstrip(".,;)")
-    return fallback_url
+        for m in re.finditer(pat, text, flags=re.I):
+            url = m.group(0).rstrip(".,;)")
+            if "ilandetay.aspx" not in url.lower():
+                return url
+    return "https://kamuilan.sbb.gov.tr/"
 
 
 def extract_sub_positions(tables: list[list[list[str | None]]]) -> list[dict[str, Any]]:
-    """İlk sayfa tablolarından varsa meslek / öğrenim / kadro satırlarını özetler."""
     positions: list[dict[str, Any]] = []
     for tbl in tables[:3]:
         if len(tbl) < 2:
@@ -221,65 +247,62 @@ def extract_sub_positions(tables: list[list[list[str | None]]]) -> list[dict[str
             row_text = " · ".join(non_empty[:4])
             if len(row_text) < 6 or len(row_text) > 180:
                 continue
-            quota = 1
-            for c in non_empty:
-                if c.isdigit() and 1 <= int(c) <= 9999:
-                    quota = int(c)
-                    break
+            quota = next((int(c) for c in non_empty if c.isdigit() and 1 <= int(c) <= 9999), 1)
             positions.append({"title": non_empty[0][:90], "summary": row_text, "quota": quota})
     return positions[:15]
 
 
+def clean_pdf_summary(full_text: str, max_chars: int = 8000) -> str:
+    lines = [re.sub(r"\s+", " ", ln).strip() for ln in full_text.splitlines()]
+    non_empty = [ln for ln in lines if ln]
+    return "\n".join(non_empty)[:max_chars]
+
+
 def parse_pdf_requirements(full_text: str, tables: list[list[list[str | None]]], title: str, detail_url: str) -> dict[str, Any]:
-    """PDF tam metni ve tablolarından tüm filtre alanlarını üretir."""
     lower = _norm_tr(full_text)
-    kpss_required, kpss_reqs = extract_kpss_info(full_text)
-    has_interview = extract_interview_flag(lower)
+    title_low = _norm_tr(title)
+    edus = extract_education_levels(lower, title_low)
+    kpss_required, kpss_reqs = extract_kpss_info(full_text, edus)
     min_age, max_age = extract_age_bounds(lower)
-    min_height = extract_height_cm(lower)
-    licenses = extract_licenses(full_text)
-    certs = extract_certificates(lower)
-    edus = extract_education_levels(lower)
-    sgk_days = extract_sgk_days(lower)
-    city_codes, city_names, is_nationwide = extract_cities(f"{title}\n{full_text[:2500]}")
-    app_url = extract_application_url(full_text, detail_url)
+    depts = extract_departments(lower, title_low)
     positions = extract_sub_positions(tables)
+    city_codes, city_names, is_nationwide = extract_cities(f"{title}\n{full_text[:2500]}")
+    requires_residence = bool(re.search(r"ikamet\s*(?:ediyor\s*olmak|şartı|etmek)", lower)) and not is_nationwide
+    requires_military = bool(re.search(r"askerlik(?:le|\s*ile)\s*ilişiği\s*(?:bulunmamak|olmamak)", lower))
 
-    requires_disabled = "engelli" in _norm_tr(title) or "ekpss" in lower
-    requires_security = "güvenlik kimlik kartı" in lower or "özel güvenlik" in _norm_tr(title)
-    requires_student = True if re.search(r"aktif\s*(?:olarak\s*)?öğrenci\s*(?:olmak|bulunmak)", lower) else None
-
-    gender = None
-    if re.search(r"yalnızca\s*erkek|sadece\s*erkek", lower):
-        gender = "erkek"
-    elif re.search(r"yalnızca\s*kadın|sadece\s*kadın", lower):
-        gender = "kadin"
-
-    first_kpss = next(iter(kpss_reqs.items()), (None, None))
-    clean_summary = re.sub(r"\s+", " ", full_text[:450]).strip()
+    meta = {
+        "_meta": True,
+        "departments": depts,
+        "residence": requires_residence,
+        "military": requires_military,
+        "ai_verified": False,
+    }
+    numeric_kpss = {k: v for k, v in kpss_reqs.items() if k.startswith("P")}
+    rank_order = {"ilkokul": 1, "lise": 2, "onlisans": 3, "lisans": 4, "yuksek_lisans": 5, "doktora": 6}
+    min_edu = min(edus, key=lambda x: rank_order.get(x, 4))
 
     return {
         "kpss_required": kpss_required,
-        "kpss_type": first_kpss[0],
-        "min_kpss_score": first_kpss[1],
+        "kpss_type": next(iter(numeric_kpss), None),
+        "min_kpss_score": min(numeric_kpss.values()) if numeric_kpss else None,
         "kpss_requirements": kpss_reqs,
-        "has_interview": has_interview,
+        "has_interview": extract_interview_flag(lower),
         "min_age": min_age,
         "max_age": max_age,
-        "min_height_cm": min_height,
-        "required_gender": gender,
-        "required_licenses": licenses,
-        "required_certificates": certs,
+        "min_height_cm": extract_height_cm(lower),
+        "required_gender": "erkek" if "yalnızca erkek" in lower else ("kadin" if "yalnızca kadın" in lower else None),
+        "required_licenses": extract_licenses(full_text),
+        "required_certificates": [name for name, pat in CERT_PATTERNS if re.search(pat, lower, flags=re.I)],
         "education_levels": edus,
-        "min_education": edus[0],
-        "min_sgk_days": sgk_days,
-        "requires_disabled": requires_disabled,
-        "requires_security_card": requires_security,
-        "requires_student": requires_student,
+        "min_education": min_edu,
+        "min_sgk_days": extract_sgk_days(lower),
+        "requires_disabled": "engelli" in title_low or "ekpss" in lower,
+        "requires_security_card": "güvenlik kimlik kartı" in lower or "özel güvenlik" in title_low,
+        "requires_student": True if re.search(r"aktif\s*(?:olarak\s*)?öğrenci\s*(?:olmak|bulunmak)", lower) else None,
         "city_codes": city_codes,
         "city_names": city_names,
         "is_nationwide": is_nationwide,
-        "application_url": app_url,
-        "positions": positions,
-        "summary_notes": clean_summary,
+        "application_url": extract_application_url(full_text),
+        "positions": [meta, *positions],
+        "summary_notes": clean_pdf_summary(full_text),
     }

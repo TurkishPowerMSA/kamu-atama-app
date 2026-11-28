@@ -33,6 +33,7 @@
   - `lib/ui/features/calendar/calendar_screen.dart`
   - `lib/ui/features/profile/profile_wizard_screen.dart`, `profile_sections.dart`
 - **Scraper, AWS & CI:**
-  - `scraper/pdf_parser.py`, `scraper/fetch_official_jobs.py`, `scraper/test_pdf_parser.py` (Saatlik AWS `systemd` timer + `RotatingFileHandler`)
+  - `scraper/ai_parser.py` (Ücretsiz Gemini Flash çoklu API anahtarı + önbellek ile akıllı PDF analiz)
+  - `scraper/pdf_parser.py`, `scraper/fetch_official_jobs.py`, `scraper/test_pdf_parser.py`
   - `.github/workflows/build-apk.yml` (Yalnızca Android APK build)
 - **Testler:** `test/eligibility_matcher_test.dart`, `test/widget_test.dart`

@@ -21,7 +21,10 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
   late TextEditingController _ageCtrl;
   late TextEditingController _heightCtrl;
   late TextEditingController _weightCtrl;
+  late TextEditingController _deptCtrl;
   late TextEditingController _kpssScoreCtrl;
+  late TextEditingController _alesCtrl;
+  late TextEditingController _ydsCtrl;
   late TextEditingController _sgkCtrl;
   String _selectedKpssType = 'P94';
   bool _hasKpssScore = false;
@@ -35,6 +38,9 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
     _ageCtrl = TextEditingController(text: _draft.age?.toString() ?? '');
     _heightCtrl = TextEditingController(text: _draft.heightCm?.toString() ?? '');
     _weightCtrl = TextEditingController(text: _draft.weightKg?.toString() ?? '');
+    _deptCtrl = TextEditingController(text: _draft.department);
+    _alesCtrl = TextEditingController(text: _draft.alesScore?.toString() ?? '');
+    _ydsCtrl = TextEditingController(text: _draft.ydsScore?.toString() ?? '');
     _sgkCtrl = TextEditingController(text: _draft.sgkDays > 0 ? _draft.sgkDays.toString() : '');
     if (_draft.kpssScores.isNotEmpty) {
       _hasKpssScore = true;
@@ -51,21 +57,29 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
     _ageCtrl.dispose();
     _heightCtrl.dispose();
     _weightCtrl.dispose();
+    _deptCtrl.dispose();
     _kpssScoreCtrl.dispose();
+    _alesCtrl.dispose();
+    _ydsCtrl.dispose();
     _sgkCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _saveCurrent({bool showToast = true}) async {
     final score = double.tryParse(_kpssScoreCtrl.text.replaceAll(',', '.'));
+    final ales = double.tryParse(_alesCtrl.text.replaceAll(',', '.'));
+    final yds = double.tryParse(_ydsCtrl.text.replaceAll(',', '.'));
     final nextScores = (_hasKpssScore && score != null) ? {_selectedKpssType: score} : <String, double>{};
     final updated = _draft.copyWith(
       nickname: _nickCtrl.text.trim().isEmpty ? 'Aday' : _nickCtrl.text.trim(),
+      department: _deptCtrl.text.trim().isEmpty ? 'Genel / Bölüm Şartsız' : _deptCtrl.text.trim(),
       manualAge: int.tryParse(_ageCtrl.text.trim()),
       heightCm: int.tryParse(_heightCtrl.text.trim()),
       weightKg: int.tryParse(_weightCtrl.text.trim()),
       sgkDays: int.tryParse(_sgkCtrl.text.trim()) ?? 0,
       kpssScores: nextScores,
+      alesScore: ales,
+      ydsScore: yds,
     );
     _draft = updated;
     await widget.controller.updateProfile(updated);
@@ -165,10 +179,14 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
     );
     final step2 = ProfileStep2Education(
       educationLevels: _draft.educationLevels,
+      deptCtrl: _deptCtrl,
       hasKpssScore: _hasKpssScore,
       selectedKpssType: _selectedKpssType,
       kpssScoreCtrl: _kpssScoreCtrl,
+      alesCtrl: _alesCtrl,
+      ydsCtrl: _ydsCtrl,
       onToggleEducation: _toggleEducation,
+      onDepartmentPicked: (val) => setState(() => _deptCtrl.text = val),
       onHasKpssChanged: (v) => setState(() => _hasKpssScore = v),
       onKpssTypeChanged: (v) => setState(() => _selectedKpssType = v),
     );

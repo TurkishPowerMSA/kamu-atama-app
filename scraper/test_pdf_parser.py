@@ -48,6 +48,17 @@ class PdfParserTests(unittest.TestCase):
         )
         self.assertEqual(enriched, "2 SÖZLEŞMELİ BİLİŞİM PERSONELİ ALACAK")
 
+    def test_inspector_not_lise_and_p48_captured(self) -> None:
+        text = (
+            "Ankara Büyükşehir Belediye Başkanlığından Müfettiş Yardımcısı Alım İlanı.\n"
+            "KPSSP48 puan türünden en az 75 puan almış olmak.\n"
+            "Başvurular https://kamuilan.sbb.gov.tr/ilanDetay.aspx?kod=123 adresinden incelenir."
+        )
+        res = parse_pdf_requirements(text, [], "Ankara 5 Müfettiş Yardımcısı Alacak", "https://kamuilan.sbb.gov.tr/ilanDetay.aspx?kod=123")
+        self.assertEqual(res["education_levels"], ["lisans"])
+        self.assertEqual(res["kpss_requirements"].get("P48"), 75.0)
+        self.assertEqual(res["application_url"], "https://kamuilan.sbb.gov.tr/")
+
 
 if __name__ == "__main__":
     unittest.main()

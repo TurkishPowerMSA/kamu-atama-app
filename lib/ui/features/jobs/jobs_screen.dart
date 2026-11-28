@@ -15,7 +15,16 @@ import 'jobs_filter_sidebar.dart';
 
 enum DeadlineFilter { all, today, within7Days }
 
-/// Mobil ve Responsive Web ilan akışı. Web ziyaretçisi doğrudan ilanlarla başlar.
+enum JobSortOrder {
+  soonest('Son başvuru yakın'),
+  mostQuota('En çok kontenjan'),
+  newest('En yeni');
+
+  const JobSortOrder(this.label);
+  final String label;
+}
+
+/// Mobil ve Responsive Web ilan akışı.
 class JobsScreen extends StatefulWidget {
   const JobsScreen({super.key, required this.controller});
   final AppController controller;
@@ -29,9 +38,12 @@ class _JobsScreenState extends State<JobsScreen> {
   MatchStatus _matchTab = MatchStatus.eligible;
   JobCategory? _selectedCategory;
   EducationLevel? _selectedEducation;
+  String? _kpssTypeFilter;
   DeadlineFilter _deadlineFilter = DeadlineFilter.all;
+  JobSortOrder _sortOrder = JobSortOrder.soonest;
   bool _onlyKpssFree = false;
   bool _onlyNoInterview = false;
+  bool _onlyAgeHeightMatch = false;
   int? _selectedCityCode;
   String _searchQuery = '';
   Timer? _debounce;
@@ -56,9 +68,12 @@ class _JobsScreenState extends State<JobsScreen> {
     setState(() {
       _selectedCategory = null;
       _selectedEducation = null;
+      _kpssTypeFilter = null;
       _deadlineFilter = DeadlineFilter.all;
+      _sortOrder = JobSortOrder.soonest;
       _onlyKpssFree = false;
       _onlyNoInterview = false;
+      _onlyAgeHeightMatch = false;
       _selectedCityCode = null;
       _searchCtrl.clear();
       _searchQuery = '';
@@ -71,30 +86,54 @@ class _JobsScreenState extends State<JobsScreen> {
     return false;
   }
 
+  bool _matchesKpssType(JobListing job) {
+    if (_kpssTypeFilter == null) return true;
+    if (_kpssTypeFilter == 'ALES') return job.minAlesScore != null;
+    if (_kpssTypeFilter == 'A Grubu') {
+      return job.kpssRequirements.keys.any((k) {
+        final numPart = int.tryParse(k.replaceAll('P', '')) ?? 0;
+        return numPart >= 4 && numPart <= 90;
+      });
+    }
+    return job.kpssRequirements.containsKey(_kpssTypeFilter) || job.kpssType == _kpssTypeFilter;
+  }
+
   List<MatchResult> _applyFilters(List<MatchResult> all) {
-    return all.where((m) {
+    final prof = widget.controller.profile;
+    final list = all.where((m) {
       final job = m.job;
       if (_personalOnly && m.status != _matchTab) return false;
       if (_selectedCategory != null && job.category != _selectedCategory) return false;
-      if (_selectedEducation != null && !job.educationLevels.contains(_selectedEducation)) {
-        return false;
-      }
+      if (_selectedEducation != null && !job.educationLevels.contains(_selectedEducation)) return false;
+      if (!_matchesKpssType(job)) return false;
       if (_onlyKpssFree && job.kpssRequired) return false;
       if (_onlyNoInterview && job.hasInterview != false) return false;
+      if (_onlyAgeHeightMatch) {
+        final age = prof.age;
+        if (job.minAge != null && (age == null || age < job.minAge!)) return false;
+        if (job.maxAge != null && (age == null || age > job.maxAge!)) return false;
+        if (job.minHeightCm != null && (prof.heightCm == null || prof.heightCm! < job.minHeightCm!)) return false;
+      }
       final days = job.daysLeft();
       if (_deadlineFilter == DeadlineFilter.today && days != 0) return false;
-      if (_deadlineFilter == DeadlineFilter.within7Days && (days < 0 || days > 7)) {
-        return false;
-      }
-      if (_selectedCityCode != null && !job.isNationwide && !job.cityCodes.contains(_selectedCityCode)) {
-        return false;
-      }
+      if (_deadlineFilter == DeadlineFilter.within7Days && (days < 0 || days > 7)) return false;
+      if (_selectedCityCode != null && !job.isNationwide && !job.cityCodes.contains(_selectedCityCode)) return false;
       if (_searchQuery.isNotEmpty) {
-        final hay = '${job.title} ${job.institutionName} ${job.locationLabel}'.toLowerCase();
+        final hay = '${job.title} ${job.institutionName} ${job.locationLabel} ${job.requiredDepartments.join(' ')} ${job.summaryNotes ?? ''}'.toLowerCase();
         if (!hay.contains(_searchQuery)) return false;
       }
       return true;
     }).toList();
+
+    switch (_sortOrder) {
+      case JobSortOrder.soonest:
+        list.sort((a, b) => a.job.applicationEnd.compareTo(b.job.applicationEnd));
+      case JobSortOrder.mostQuota:
+        list.sort((a, b) => b.job.quotaCount.compareTo(a.job.quotaCount));
+      case JobSortOrder.newest:
+        list.sort((a, b) => b.job.publishDate.compareTo(a.job.publishDate));
+    }
+    return list;
   }
 
   Future<void> _openCityPicker() async {
@@ -126,9 +165,7 @@ class _JobsScreenState extends State<JobsScreen> {
         );
       },
     );
-    if (picked != null) {
-      setState(() => _selectedCityCode = picked == 0 ? null : picked);
-    }
+    if (picked != null) setState(() => _selectedCityCode = picked == 0 ? null : picked);
   }
 
   @override
@@ -161,15 +198,21 @@ class _JobsScreenState extends State<JobsScreen> {
                   width: 280,
                   child: JobsFilterSidebar(
                     deadlineFilter: _deadlineFilter,
+                    sortOrder: _sortOrder,
                     selectedEducation: _selectedEducation,
+                    kpssTypeFilter: _kpssTypeFilter,
                     onlyKpssFree: _onlyKpssFree,
                     onlyNoInterview: _onlyNoInterview,
+                    onlyAgeHeightMatch: _onlyAgeHeightMatch,
                     selectedCityCode: _selectedCityCode,
                     onClear: _clearFilters,
                     onDeadlineChanged: (f) => setState(() => _deadlineFilter = f),
+                    onSortChanged: (s) => setState(() => _sortOrder = s),
                     onEducationChanged: (e) => setState(() => _selectedEducation = e),
+                    onKpssTypeChanged: (k) => setState(() => _kpssTypeFilter = k),
                     onKpssFreeChanged: (v) => setState(() => _onlyKpssFree = v),
                     onNoInterviewChanged: (v) => setState(() => _onlyNoInterview = v),
+                    onAgeHeightMatchChanged: (v) => setState(() => _onlyAgeHeightMatch = v),
                     onOpenCityPicker: _openCityPicker,
                   ),
                 ),
@@ -208,9 +251,7 @@ class _JobsScreenState extends State<JobsScreen> {
                       ],
                       selected: {_personalOnly},
                       onSelectionChanged: (s) {
-                        if (s.first && !_ensureWebAuthIfNeeded('Sana özel KPSS ve şart eşleştirmesi için Google veya e-posta ile giriş yap.')) {
-                          return;
-                        }
+                        if (s.first && !_ensureWebAuthIfNeeded('Sana özel KPSS, bölüm ve şart eşleştirmesi için giriş yap.')) return;
                         setState(() => _personalOnly = s.first);
                       },
                     ),
@@ -233,7 +274,7 @@ class _JobsScreenState extends State<JobsScreen> {
                       controller: _searchCtrl,
                       onChanged: _onSearchChanged,
                       decoration: InputDecoration(
-                        hintText: 'Kurum, unvan veya şehir ara...',
+                        hintText: 'Kurum, unvan, bölüm, şehir veya şart ara...',
                         prefixIcon: const Icon(Icons.search),
                         isDense: true,
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
@@ -315,17 +356,17 @@ class _JobsScreenState extends State<JobsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('${filtered.length} ilan listeleniyor', style: Theme.of(context).textTheme.labelMedium),
-              if (_selectedCategory != null || _selectedCityCode != null || _onlyKpssFree || _onlyNoInterview)
+              if (_selectedCategory != null || _selectedCityCode != null || _onlyKpssFree || _onlyNoInterview || _kpssTypeFilter != null)
                 TextButton.icon(
                   onPressed: () {
                     if (!_ensureWebAuthIfNeeded('Filtre bildirimlerini kaydetmek için giriş yap.')) return;
-                    final parts = [
+                    final label = [
                       if (_selectedCityCode != null) turkeyCities[_selectedCityCode!],
                       if (_selectedCategory != null) _selectedCategory!.label,
+                      ?_kpssTypeFilter,
                       if (_onlyKpssFree) "KPSS'siz",
                       if (_onlyNoInterview) 'Mülakatsız',
-                    ];
-                    final label = parts.join(' · ');
+                    ].join(' · ');
                     widget.controller.addFilterAlert(label);
                     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bildirim alarmı eklendi: $label')));
                   },
@@ -341,21 +382,11 @@ class _JobsScreenState extends State<JobsScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        widget.controller.jobs.isEmpty
-                            ? 'Henüz aktif ilan bulunmuyor.'
-                            : 'Seçili kriterlere uyan ilan bulunamadı.',
-                      ),
+                      Text(widget.controller.jobs.isEmpty ? 'Henüz aktif ilan bulunmuyor.' : 'Seçili kriterlere uyan ilan bulunamadı.'),
                       const SizedBox(height: 8),
                       TextButton(
-                        onPressed: widget.controller.jobs.isEmpty
-                            ? widget.controller.refreshJobs
-                            : _clearFilters,
-                        child: Text(
-                          widget.controller.jobs.isEmpty
-                              ? 'Yenile'
-                              : 'Filtreleri Sıfırla',
-                        ),
+                        onPressed: widget.controller.jobs.isEmpty ? widget.controller.refreshJobs : _clearFilters,
+                        child: Text(widget.controller.jobs.isEmpty ? 'Yenile' : 'Filtreleri Sıfırla'),
                       ),
                     ],
                   ),

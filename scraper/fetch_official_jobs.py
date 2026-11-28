@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import html as html_mod
@@ -19,6 +20,7 @@ from typing import Any
 
 import fitz
 
+from ai_parser import enrich_records_with_ai
 from pdf_parser import parse_pdf_requirements
 
 LOG_DIR = Path(__file__).resolve().parent / "logs"
@@ -312,9 +314,27 @@ def save_outputs(records: list[dict[str, Any]], logos_b64: dict[str, str]) -> No
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--sample", type=int, default=0, help="Test amacli yalnizca N ilan cekip ekrana basar")
+    parser.add_argument("--force-ai", action="store_true", help="Tum ilanlari yeniden AI ile analiz eder")
+    args = parser.parse_args()
+
     raw_logos = os.getenv("LOGOS_OUT_DIR")
     logos_dir = Path(raw_logos) if raw_logos else None
     sb_url = os.getenv("SUPABASE_URL", DEFAULT_JOBS_DB_URL)
-    data, logos = fetch_kamuilan_listings(limit=150, logos_dir=logos_dir, supabase_url=sb_url)
+    max_items = args.sample if args.sample > 0 else 150
+    data, logos = fetch_kamuilan_listings(limit=max_items, logos_dir=logos_dir, supabase_url=sb_url)
     if data:
-        save_outputs(data, logos)
+        enrich_records_with_ai(data, force_all=args.force_ai)
+        if args.sample > 0:
+            for item in data:
+                print(json.dumps({
+                    "title": item["title"],
+                    "inst": item["institution_name"],
+                    "edu": item["education_levels"],
+                    "kpss": item["kpss_requirements"],
+                    "app_url": item["application_url"],
+                    "meta": item["positions"][0] if item.get("positions") else {},
+                }, ensure_ascii=False))
+        else:
+            save_outputs(data, logos)

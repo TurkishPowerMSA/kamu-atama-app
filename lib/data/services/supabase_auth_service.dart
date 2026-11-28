@@ -244,6 +244,20 @@ class SupabaseAuthService {
       final r = rows.first as Map<String, dynamic>;
       final rawEdus = (r['education_levels'] as List?) ?? ['lise'];
       final rawScores = (r['kpss_scores'] as Map?) ?? {};
+      final kpssOnly = <String, double>{};
+      double? alesScore;
+      double? ydsScore;
+      for (final entry in rawScores.entries) {
+        final k = entry.key.toString();
+        final val = (entry.value as num).toDouble();
+        if (k == 'ALES') {
+          alesScore = val;
+        } else if (k == 'YDS') {
+          ydsScore = val;
+        } else {
+          kpssOnly[k] = val;
+        }
+      }
       return UserProfile(
         nickname: (r['nickname'] as String?) ?? 'Aday',
         manualAge: r['manual_age'] as int?,
@@ -253,9 +267,9 @@ class SupabaseAuthService {
         cityCode: r['city_code'] as int?,
         educationLevels:
             rawEdus.map((e) => EducationLevel.fromKey(e.toString())).toList(),
-        kpssScores: rawScores.map(
-          (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
-        ),
+        kpssScores: kpssOnly,
+        alesScore: alesScore,
+        ydsScore: ydsScore,
         driverLicenses: List<String>.from((r['driver_licenses'] as List?) ?? []),
         isDisabled: (r['is_disabled'] as bool?) ?? false,
         hasSecurityCard: (r['has_security_card'] as bool?) ?? false,
@@ -275,6 +289,11 @@ class SupabaseAuthService {
       final uri = Uri.parse(
         '${AppConfig.usersSupabaseUrl}/rest/v1/profiles?id=eq.${session.userId}',
       );
+      final mergedScores = <String, double>{
+        ...p.kpssScores,
+        if (p.alesScore != null) 'ALES': p.alesScore!,
+        if (p.ydsScore != null) 'YDS': p.ydsScore!,
+      };
       final payload = {
         'nickname': p.nickname,
         'manual_age': p.manualAge,
@@ -283,7 +302,7 @@ class SupabaseAuthService {
         'gender': p.gender.name,
         'city_code': p.cityCode,
         'education_levels': p.educationLevels.map((e) => e.dbKey).toList(),
-        'kpss_scores': p.kpssScores,
+        'kpss_scores': mergedScores,
         'driver_licenses': p.driverLicenses,
         'is_disabled': p.isDisabled,
         'has_security_card': p.hasSecurityCard,

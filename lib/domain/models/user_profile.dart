@@ -40,7 +40,7 @@ enum CandidateGender {
   }
 }
 
-/// 4 adımlı aday profil modeli (Web + Android + iOS tek kimlik uyumlu).
+/// Aday profil modeli (Web + Android + iOS tek kimlik uyumlu).
 @immutable
 class UserProfile {
   const UserProfile({
@@ -53,7 +53,11 @@ class UserProfile {
     this.cityCode,
     this.cityName,
     this.educationLevels = const [EducationLevel.lise],
+    this.department = 'Genel / Bölüm Şartsız',
     this.kpssScores = const {},
+    this.alesScore,
+    this.ydsScore,
+    this.militaryDone = false,
     this.driverLicenses = const [],
     this.isDisabled = false,
     this.hasSecurityCard = false,
@@ -72,7 +76,11 @@ class UserProfile {
   final int? cityCode;
   final String? cityName;
   final List<EducationLevel> educationLevels;
+  final String department;
   final Map<String, double> kpssScores;
+  final double? alesScore;
+  final double? ydsScore;
+  final bool militaryDone;
   final List<String> driverLicenses;
   final bool isDisabled;
   final bool hasSecurityCard;
@@ -118,7 +126,11 @@ class UserProfile {
     int? cityCode,
     String? cityName,
     List<EducationLevel>? educationLevels,
+    String? department,
     Map<String, double>? kpssScores,
+    double? alesScore,
+    double? ydsScore,
+    bool? militaryDone,
     List<String>? driverLicenses,
     bool? isDisabled,
     bool? hasSecurityCard,
@@ -137,7 +149,11 @@ class UserProfile {
       cityCode: cityCode ?? this.cityCode,
       cityName: cityName ?? this.cityName,
       educationLevels: educationLevels ?? this.educationLevels,
+      department: department ?? this.department,
       kpssScores: kpssScores ?? this.kpssScores,
+      alesScore: alesScore ?? this.alesScore,
+      ydsScore: ydsScore ?? this.ydsScore,
+      militaryDone: militaryDone ?? this.militaryDone,
       driverLicenses: driverLicenses ?? this.driverLicenses,
       isDisabled: isDisabled ?? this.isDisabled,
       hasSecurityCard: hasSecurityCard ?? this.hasSecurityCard,
@@ -158,7 +174,11 @@ class UserProfile {
         'cityCode': cityCode,
         'cityName': cityName,
         'educationLevels': educationLevels.map((e) => e.name).toList(),
+        'department': department,
         'kpssScores': kpssScores,
+        'alesScore': alesScore,
+        'ydsScore': ydsScore,
+        'militaryDone': militaryDone,
         'driverLicenses': driverLicenses,
         'isDisabled': isDisabled,
         'hasSecurityCard': hasSecurityCard,
@@ -173,20 +193,19 @@ class UserProfile {
     final rawScores = (json['kpssScores'] as Map?) ?? {};
     return UserProfile(
       nickname: (json['nickname'] as String?) ?? 'Aday',
-      birthDate: json['birthDate'] != null
-          ? DateTime.tryParse(json['birthDate'] as String)
-          : null,
+      birthDate: json['birthDate'] != null ? DateTime.tryParse(json['birthDate'] as String) : null,
       manualAge: json['manualAge'] as int?,
       heightCm: json['heightCm'] as int?,
       weightKg: json['weightKg'] as int?,
       gender: CandidateGender.fromKey(json['gender'] as String?),
       cityCode: json['cityCode'] as int?,
       cityName: json['cityName'] as String?,
-      educationLevels:
-          rawEdus.map((e) => EducationLevel.fromKey(e.toString())).toList(),
-      kpssScores: rawScores.map(
-        (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
-      ),
+      educationLevels: rawEdus.map((e) => EducationLevel.fromKey(e.toString())).toList(),
+      department: (json['department'] as String?) ?? 'Genel / Bölüm Şartsız',
+      kpssScores: rawScores.map((k, v) => MapEntry(k.toString(), (v as num).toDouble())),
+      alesScore: (json['alesScore'] as num?)?.toDouble(),
+      ydsScore: (json['ydsScore'] as num?)?.toDouble(),
+      militaryDone: (json['militaryDone'] as bool?) ?? false,
       driverLicenses: List<String>.from((json['driverLicenses'] as List?) ?? []),
       isDisabled: (json['isDisabled'] as bool?) ?? false,
       hasSecurityCard: (json['hasSecurityCard'] as bool?) ?? false,

@@ -84,5 +84,58 @@ void main() {
       expect(result.status, MatchStatus.ineligible);
       expect(result.missingReasons.length, greaterThan(1));
     });
+
+    test('blocks lise P94 user from inspector/department/missing-kpss-type jobs', () {
+      final inspectorJob = JobListing(
+        id: '3',
+        title: '5 Müfettiş Yardımcısı Alacak',
+        institutionName: 'Belediye',
+        category: JobCategory.memur4a,
+        quotaCount: 5,
+        publishDate: DateTime(2026, 11, 28),
+        applicationEnd: DateTime(2026, 12, 15),
+        officialSourceUrl: 'https://kamuilan.sbb.gov.tr/',
+        educationLevels: const [EducationLevel.lisans],
+        requiredDepartments: const ['Hukuk', 'İİBF'],
+        kpssRequired: true,
+        kpssRequirements: const {},
+        minYdsScore: 70,
+      );
+      const liseProfile = UserProfile(
+        educationLevels: [EducationLevel.lise],
+        kpssScores: {'P94': 87.737},
+        department: 'Genel / Bölüm Şartsız',
+      );
+      final res = EligibilityMatcher.evaluate(liseProfile, inspectorJob);
+      expect(res.status, MatchStatus.ineligible);
+      expect(res.missingReasons.length, greaterThanOrEqualTo(3));
+    });
+
+    test('matches structured sub-position when at least one sub-position fits', () {
+      final multiPosJob = JobListing(
+        id: '4',
+        title: 'Karma Personel Alımı',
+        institutionName: 'Üniversite',
+        category: JobCategory.sozlesmeli4b,
+        quotaCount: 10,
+        publishDate: DateTime(2026, 11, 28),
+        applicationEnd: DateTime(2026, 12, 15),
+        officialSourceUrl: 'https://kamuilan.sbb.gov.tr/',
+        educationLevels: const [EducationLevel.lise, EducationLevel.lisans],
+        kpssRequired: true,
+        positions: const [
+          JobPosition(title: 'Mühendis', summary: 'Mühendis · Lisans', quota: 5, education: EducationLevel.lisans, kpssType: 'P3', minKpss: 70),
+          JobPosition(title: 'Destek Personeli', summary: 'Destek · Lise · P94', quota: 5, education: EducationLevel.lise, kpssType: 'P94', minKpss: 65),
+        ],
+      );
+      const liseProfile = UserProfile(
+        educationLevels: [EducationLevel.lise],
+        kpssScores: {'P94': 80.0},
+      );
+      final res = EligibilityMatcher.evaluate(liseProfile, multiPosJob);
+      expect(res.status, MatchStatus.eligible);
+      expect(res.matchingPositions.length, 1);
+      expect(res.matchingPositions.first.title, 'Destek Personeli');
+    });
   });
 }
