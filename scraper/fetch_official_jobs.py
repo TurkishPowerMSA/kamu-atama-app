@@ -314,6 +314,13 @@ def save_outputs(records: list[dict[str, Any]], logos_b64: dict[str, str]) -> No
 
 
 if __name__ == "__main__":
+    env_file = Path(__file__).resolve().parent / ".env"
+    if env_file.exists():
+        for ln in env_file.read_text(encoding="utf-8-sig").splitlines():
+            if "=" in ln and not ln.strip().startswith("#"):
+                k, v = ln.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip())
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--sample", type=int, default=0, help="Test amacli yalnizca N ilan cekip ekrana basar")
     parser.add_argument("--force-ai", action="store_true", help="Tum ilanlari yeniden AI ile analiz eder")

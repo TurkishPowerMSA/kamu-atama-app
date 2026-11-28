@@ -14,10 +14,11 @@ from typing import Any
 logger = logging.getLogger("kamuilan_scraper")
 
 GEMINI_MODELS = (
-    "gemini-2.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-3.5-flash-lite",
     "gemini-3.1-flash-lite",
-    "gemini-2.5-flash-lite",
-    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
 )
 CACHE_PATH = Path(__file__).resolve().parent / "logs" / "ai_cache.json"
 
