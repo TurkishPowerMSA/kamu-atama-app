@@ -82,13 +82,52 @@ def extract_quota_from_title(title: str) -> int:
     return max(1, int(m2.group(1))) if m2 else 1
 
 
+def tr_lower(text: str) -> str:
+    """Türkçe İ/I dönüşümlerini combining dot oluşmadan küçültür."""
+    return text.replace("İ", "i").replace("I", "ı").replace("\u0307", "").lower()
+
+
+def tr_title(text: str) -> str:
+    """Türkçe karakterlere uygun Title Case üretir."""
+    words = tr_lower(text).split()
+    out: list[str] = []
+    for w in words:
+        if not w:
+            continue
+        first = "İ" if w[0] == "i" else ("I" if w[0] == "ı" else w[0].upper())
+        out.append(first + w[1:])
+    return " ".join(out)
+
+
 def split_institution_and_title(raw_text: str) -> tuple[str, str]:
     cleaned = re.sub(r"\(\s*\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s*-\s*\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s*\)\s*$", "", raw_text).strip()
     cleaned = re.sub(r"\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s*-\s*\d{1,2}\s+[A-Za-zÇĞİÖŞÜçğıöşü]+\s*$", "", cleaned).strip()
     m = re.match(r"^(.+?(?:BAŞKANLIĞI|BAKANLIĞI|ÜNİVERSİTESİ|KOMUTANLIĞI|ENSTİTÜSÜ|AJANSI|MÜDÜRLÜĞÜ|REKTÖRLÜĞÜ|KURUMU))\s+(.+)$", cleaned, flags=re.I)
     if m:
-        return m.group(1).strip().title(), m.group(2).strip()
+        return tr_title(m.group(1).strip()), m.group(2).strip()
     return "Kamu Kurumu", cleaned
+
+
+def enrich_short_title(title: str, quota: int, parsed: dict[str, Any]) -> str:
+    """'2 ALACAK' gibi eksik anons başlıklarını PDF özetinden tamamlar."""
+    low = tr_lower(title).strip()
+    if not re.match(r"^\d+\s+alacak$", low):
+        return title[:140]
+    notes = (parsed.get("summary_notes") or "").strip()
+    m = re.search(
+        r"([A-ZÇĞİÖŞÜ0-9/\-\s]{4,70}?(?:PERSONELİ|MEMURU|UZMANI|MÜHENDİSİ|TEKNİKERİ|ÖĞRETİM\s+ÜYESİ|ÖĞRETİM\s+ELEMANI|İŞÇİ|ADAYI))\s+(?:ALIM|SINAV)\s+İLANI",
+        notes,
+    )
+    if m:
+        role_part = re.sub(r"\s+", " ", m.group(1)).strip()
+        # Kurum adı başını kırpıp sadece kadro unvanını al
+        for kw in ("ÜNİVERSİTESİ", "ENSTİTÜSÜ", "BAKANLIĞI", "BAŞKANLIĞI", "REKTÖRLÜĞÜ"):
+            if kw in role_part:
+                role_part = role_part.split(kw, 1)[1].strip()
+        role_part = re.sub(r"^\([^)]+\)\s*", "", role_part).strip()
+        if len(role_part) >= 4:
+            return f"{quota} {role_part} ALACAK"[:140]
+    return title[:140]
 
 
 def _download_logo_b64(cj: str, logo_src: str, tmp_dir: str, logos_dir: Path | None) -> tuple[str | None, str | None]:
@@ -144,14 +183,15 @@ def fetch_kamuilan_listings(
         for href, inner in links:
             raw_txt = html_mod.unescape(re.sub(r"<[^>]+>|\s+", " ", inner)).strip()
             inst, title = split_institution_and_title(raw_txt)
-            norm_key = re.sub(r"\s+", " ", f"{inst}|{title}").lower()
+            norm_key = tr_lower(re.sub(r"\s+", " ", f"{inst}|{title}"))
             if norm_key in seen_titles or len(title) < 4:
                 continue
             seen_titles.add(norm_key)
 
-            if "iptal ilanı" in raw_txt.lower():
+            raw_tr_low = tr_lower(raw_txt)
+            if "iptal ilanı" in raw_tr_low or "iptal ilani" in raw_tr_low or tr_lower(title).startswith("iptal"):
                 continue
-            is_correction = "düzeltme ilanı" in raw_txt.lower()
+            is_correction = "düzeltme ilanı" in raw_tr_low or "düzeltme ilani" in raw_tr_low
             start_dt, end_dt = parse_tr_date_range(raw_txt, ref_year)
             logo_m = re.search(r'src=["\']([^"\']*logolar/[^"\'#]+)', inner, flags=re.I)
 
@@ -192,14 +232,16 @@ def fetch_kamuilan_listings(
                 if Path(pdf_path).exists():
                     Path(pdf_path).unlink()
 
+            quota = extract_quota_from_title(title)
+            final_title = enrich_short_title(title, quota, parsed)
             rec = {
                 "id": ext_key,
                 "external_key": ext_key,
-                "title": title[:140],
+                "title": final_title,
                 "institution_name": inst[:90],
                 "institution_logo_url": logo_public_url,
-                "category": infer_category(f"{inst} {title}"),
-                "quota_count": extract_quota_from_title(title),
+                "category": infer_category(f"{inst} {final_title}"),
+                "quota_count": quota,
                 "publish_date": start_dt.isoformat(),
                 "application_start": start_dt.isoformat(),
                 "application_end": end_dt.isoformat(),

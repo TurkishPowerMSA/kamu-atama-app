@@ -1,6 +1,7 @@
 """PDF kural motorunun kritik tuzaklar için birim testleri."""
 
 import unittest
+from fetch_official_jobs import enrich_short_title, tr_lower, tr_title
 from pdf_parser import parse_pdf_requirements
 
 
@@ -36,6 +37,16 @@ class PdfParserTests(unittest.TestCase):
         self.assertEqual(res["min_height_cm"], 170)
         self.assertEqual(res["max_age"], 30)
         self.assertTrue(res["requires_security_card"])
+
+    def test_turkish_iptal_and_short_title_enrichment(self) -> None:
+        self.assertIn("iptal ilanı", tr_lower("BOZKÖY BELEDİYE BAŞKANLIĞI İPTAL İLANI"))
+        self.assertEqual(tr_title("AVRUPA BİRLİĞİ BAŞKANLIĞI"), "Avrupa Birliği Başkanlığı")
+        enriched = enrich_short_title(
+            "2 ALACAK",
+            2,
+            {"summary_notes": "1/5 SELÇUK ÜNİVERSİTESİ SÖZLEŞMELİ BİLİŞİM PERSONELİ ALIM İLANI"},
+        )
+        self.assertEqual(enriched, "2 SÖZLEŞMELİ BİLİŞİM PERSONELİ ALACAK")
 
 
 if __name__ == "__main__":
