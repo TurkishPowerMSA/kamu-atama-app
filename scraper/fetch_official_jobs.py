@@ -253,6 +253,7 @@ def fetch_kamuilan_listings(
                 **parsed,
             }
             records.append(rec)
+            logger.info("[SCRAPER][%d] ✅ %s — %s", len(records), inst[:30], final_title[:55])
             if len(records) >= limit:
                 break
 
