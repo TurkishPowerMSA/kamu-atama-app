@@ -47,6 +47,8 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Local downloaded APKs & backups
+# Local downloaded APKs, scraper secrets & backups
 kamu-atama-apk/
 backup/
+scraper/.env
+scraper/logs/
