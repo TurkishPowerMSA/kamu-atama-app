@@ -3,8 +3,10 @@ import '../../../core/constants/turkey_cities.dart';
 import '../../../domain/models/user_profile.dart';
 import '../../core/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../auth/auth_sheet.dart';
+import 'profile_sections.dart';
 
-/// 4 adımlı aday profil sihirbazı (alta sabit eylem çubuğuyla).
+/// Mobilde 4 adımlı sihirbaz, Web/Masaüstünde modern 2 sütunlu profil ve hesap paneli.
 class ProfileWizardScreen extends StatefulWidget {
   const ProfileWizardScreen({super.key, required this.controller});
   final AppController controller;
@@ -33,15 +35,11 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
     _ageCtrl = TextEditingController(text: _draft.age?.toString() ?? '');
     _heightCtrl = TextEditingController(text: _draft.heightCm?.toString() ?? '');
     _weightCtrl = TextEditingController(text: _draft.weightKg?.toString() ?? '');
-    _sgkCtrl = TextEditingController(
-      text: _draft.sgkDays > 0 ? _draft.sgkDays.toString() : '',
-    );
+    _sgkCtrl = TextEditingController(text: _draft.sgkDays > 0 ? _draft.sgkDays.toString() : '');
     if (_draft.kpssScores.isNotEmpty) {
       _hasKpssScore = true;
       _selectedKpssType = _draft.kpssScores.keys.first;
-      _kpssScoreCtrl = TextEditingController(
-        text: _draft.kpssScores[_selectedKpssType]!.toString(),
-      );
+      _kpssScoreCtrl = TextEditingController(text: _draft.kpssScores[_selectedKpssType]!.toString());
     } else {
       _kpssScoreCtrl = TextEditingController();
     }
@@ -60,10 +58,7 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
 
   Future<void> _saveCurrent({bool showToast = true}) async {
     final score = double.tryParse(_kpssScoreCtrl.text.replaceAll(',', '.'));
-    final nextScores = (_hasKpssScore && score != null)
-        ? {_selectedKpssType: score}
-        : <String, double>{};
-
+    final nextScores = (_hasKpssScore && score != null) ? {_selectedKpssType: score} : <String, double>{};
     final updated = _draft.copyWith(
       nickname: _nickCtrl.text.trim().isEmpty ? 'Aday' : _nickCtrl.text.trim(),
       manualAge: int.tryParse(_ageCtrl.text.trim()),
@@ -74,7 +69,6 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
     );
     _draft = updated;
     await widget.controller.updateProfile(updated);
-
     if (showToast && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profil kaydedildi ve ilanlar güncellendi')),
@@ -82,36 +76,183 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
     }
   }
 
+  void _toggleEducation(EducationLevel lvl) {
+    final next = List<EducationLevel>.from(_draft.educationLevels);
+    if (!next.contains(lvl)) {
+      next.add(lvl);
+    } else if (next.length > 1) {
+      next.remove(lvl);
+    }
+    setState(() => _draft = _draft.copyWith(educationLevels: next));
+  }
+
+  void _toggleLicense(String lic) {
+    final next = List<String>.from(_draft.driverLicenses);
+    next.contains(lic) ? next.remove(lic) : next.add(lic);
+    setState(() => _draft = _draft.copyWith(driverLicenses: next));
+  }
+
+  void _toggleCertificate(String cert) {
+    final next = List<String>.from(_draft.certificates);
+    next.contains(cert) ? next.remove(cert) : next.add(cert);
+    setState(() => _draft = _draft.copyWith(certificates: next));
+  }
+
+  Widget _buildAccountBanner(BuildContext context) {
+    final session = widget.controller.session;
+    final sem = context.sem;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: sem.heroStart,
+              foregroundColor: Colors.white,
+              child: Icon(session == null ? Icons.person_outline : Icons.verified_user),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    session == null ? 'Tek Hesap Senkronizasyonu' : session.email,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    session == null
+                        ? 'Google veya e-posta ile giriş yaparak profilini tüm cihazlarında sakla.'
+                        : (session.isAdmin ? 'Yönetici (Admin) hesabı aktif' : 'Profilin bulut ile senkronlu'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (session != null && session.isAdmin) ...[
+              FilledButton.tonal(
+                onPressed: () => widget.controller.setTab(4),
+                child: const Text('Yönetim'),
+              ),
+              const SizedBox(width: 8),
+            ],
+            FilledButton(
+              onPressed: () => showAuthSheet(context, widget.controller),
+              child: Text(session == null ? 'Giriş Yap' : 'Hesap'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final sem = context.sem;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: Column(
+    final step1 = ProfileStep1Personal(
+      nickCtrl: _nickCtrl,
+      ageCtrl: _ageCtrl,
+      heightCtrl: _heightCtrl,
+      weightCtrl: _weightCtrl,
+      gender: _draft.gender,
+      cityCode: _draft.cityCode,
+      onGenderChanged: (g) => setState(() => _draft = _draft.copyWith(gender: g)),
+      onCityChanged: (code) => setState(() => _draft = _draft.copyWith(
+        cityCode: code,
+        cityName: code == null ? null : turkeyCities[code],
+      )),
+    );
+    final step2 = ProfileStep2Education(
+      educationLevels: _draft.educationLevels,
+      hasKpssScore: _hasKpssScore,
+      selectedKpssType: _selectedKpssType,
+      kpssScoreCtrl: _kpssScoreCtrl,
+      onToggleEducation: _toggleEducation,
+      onHasKpssChanged: (v) => setState(() => _hasKpssScore = v),
+      onKpssTypeChanged: (v) => setState(() => _selectedKpssType = v),
+    );
+    final step3 = ProfileStep3Special(
+      draft: _draft,
+      sgkCtrl: _sgkCtrl,
+      onToggleLicense: _toggleLicense,
+      onDraftChanged: (u) => setState(() => _draft = u),
+    );
+    final step4 = ProfileStep4Certificates(
+      selectedCertificates: _draft.certificates,
+      onToggleCertificate: _toggleCertificate,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 780) {
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1040),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Aday Profilim ve Tercihlerim',
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          await _saveCurrent();
+                          widget.controller.setTab(1);
+                        },
+                        icon: const Icon(Icons.check),
+                        label: const Text('Kaydet ve İlanları Gör'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _buildAccountBanner(context),
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(16), child: step1))),
+                      const SizedBox(width: 14),
+                      Expanded(child: Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(16), child: step2))),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(16), child: step3))),
+                      const SizedBox(width: 14),
+                      Expanded(child: Card(margin: EdgeInsets.zero, child: Padding(padding: const EdgeInsets.all(16), child: step4))),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final sem = context.sem;
+        return Column(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  _buildAccountBanner(context),
+                  const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Aday Profilim (${_step + 1} / 4)',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      TextButton(
-                        onPressed: () => _saveCurrent(),
-                        child: const Text('Kaydet'),
-                      ),
+                      Text('Aday Profilim (${_step + 1} / 4)', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                      TextButton(onPressed: () => _saveCurrent(), child: const Text('Kaydet')),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   LinearProgressIndicator(value: (_step + 1) / 4, minHeight: 6),
                 ],
               ),
@@ -123,304 +264,39 @@ class _ProfileWizardScreenState extends State<ProfileWizardScreen> {
                   key: ValueKey(_step),
                   padding: const EdgeInsets.all(16),
                   children: [
-                    if (_step == 0) _buildStep1(),
-                    if (_step == 1) _buildStep2(),
-                    if (_step == 2) _buildStep3(),
-                    if (_step == 3) _buildStep4(),
+                    if (_step == 0) step1,
+                    if (_step == 1) step2,
+                    if (_step == 2) step3,
+                    if (_step == 3) step4,
                   ],
                 ),
               ),
             ),
             Container(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: sem.cardBorder)),
-              ),
+              decoration: BoxDecoration(border: Border(top: BorderSide(color: sem.cardBorder))),
               child: Row(
                 children: [
-                  if (_step > 0)
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => setState(() => _step--),
-                        child: const Text('Geri'),
-                      ),
-                    ),
-                  if (_step > 0) const SizedBox(width: 12),
+                  if (_step > 0) ...[
+                    Expanded(child: OutlinedButton(onPressed: () => setState(() => _step--), child: const Text('Geri'))),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     flex: 2,
                     child: FilledButton(
                       onPressed: () async {
                         await _saveCurrent(showToast: _step == 3);
-                        if (_step < 3) {
-                          setState(() => _step++);
-                        } else {
-                          widget.controller.setTab(1);
-                        }
+                        _step < 3 ? setState(() => _step++) : widget.controller.setTab(1);
                       },
-                      child: Text(
-                        _step < 3 ? 'Kaydet ve Devam Et' : 'Kaydet ve İlanları Gör',
-                      ),
+                      child: Text(_step < 3 ? 'Kaydet ve Devam Et' : 'Kaydet ve İlanları Gör'),
                     ),
                   ),
                 ],
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStep1() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('1. Kişisel Bilgiler', style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _nickCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Takma Ad',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _ageCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Yaş',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _heightCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Boy (cm)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _weightCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  labelText: 'Kilo (kg)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<CandidateGender>(
-          initialValue: _draft.gender,
-          decoration: const InputDecoration(
-            labelText: 'Cinsiyet',
-            border: OutlineInputBorder(),
-          ),
-          items: CandidateGender.values
-              .map((g) => DropdownMenuItem(value: g, child: Text(g.label)))
-              .toList(),
-          onChanged: (g) {
-            if (g != null) setState(() => _draft = _draft.copyWith(gender: g));
-          },
-        ),
-        const SizedBox(height: 12),
-        DropdownButtonFormField<int?>(
-          initialValue: _draft.cityCode,
-          decoration: const InputDecoration(
-            labelText: 'Yaşadığın İl',
-            border: OutlineInputBorder(),
-          ),
-          items: [
-            const DropdownMenuItem<int?>(value: null, child: Text('Seçiniz')),
-            ...turkeyCities.entries.map(
-              (e) => DropdownMenuItem<int?>(
-                value: e.key,
-                child: Text('${e.key} - ${e.value}'),
-              ),
-            ),
-          ],
-          onChanged: (code) {
-            setState(() {
-              _draft = _draft.copyWith(
-                cityCode: code,
-                cityName: code == null ? null : turkeyCities[code],
-              );
-            });
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStep2() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('2. Eğitim ve KPSS', style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: EducationLevel.values.map((lvl) {
-            final selected = _draft.educationLevels.contains(lvl);
-            return FilterChip(
-              label: Text(lvl.label),
-              selected: selected,
-              onSelected: (val) {
-                final next = List<EducationLevel>.from(_draft.educationLevels);
-                if (val && !next.contains(lvl)) {
-                  next.add(lvl);
-                } else if (!val && next.length > 1) {
-                  next.remove(lvl);
-                }
-                setState(() => _draft = _draft.copyWith(educationLevels: next));
-              },
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 16),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('KPSS Puanım Var'),
-          value: _hasKpssScore,
-          onChanged: (v) => setState(() => _hasKpssScore = v),
-        ),
-        if (_hasKpssScore) ...[
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _selectedKpssType,
-                  decoration: const InputDecoration(
-                    labelText: 'Puan Türü',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const ['P94', 'P93', 'P3', 'P10', 'P121']
-                      .map((p) => DropdownMenuItem(value: p, child: Text(p)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedKpssType = v);
-                  },
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  controller: _kpssScoreCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Puan (ör: 78,50)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildStep3() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('3. Ehliyet ve Özel Durumlar', style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: driverLicenseClasses.map((lic) {
-            final sel = _draft.driverLicenses.contains(lic);
-            return FilterChip(
-              label: Text(lic),
-              selected: sel,
-              onSelected: (v) {
-                final next = List<String>.from(_draft.driverLicenses);
-                if (v) {
-                  next.add(lic);
-                } else {
-                  next.remove(lic);
-                }
-                setState(() => _draft = _draft.copyWith(driverLicenses: next));
-              },
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: 12),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Engelli Durumu (EKPSS)'),
-          value: _draft.isDisabled,
-          onChanged: (v) => setState(() => _draft = _draft.copyWith(isDisabled: v)),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Özel Güvenlik Kimlik Kartı'),
-          value: _draft.hasSecurityCard,
-          onChanged: (v) =>
-              setState(() => _draft = _draft.copyWith(hasSecurityCard: v)),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Aktif Öğrencilik Durumu'),
-          value: _draft.isActiveStudent,
-          onChanged: (v) =>
-              setState(() => _draft = _draft.copyWith(isActiveStudent: v)),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _sgkCtrl,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'SGK Prim / Deneyim Günü (isteğe bağlı)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStep4() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text('4. Sertifika ve Belgeler', style: TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: commonCertificates.map((cert) {
-            final sel = _draft.certificates.contains(cert);
-            return FilterChip(
-              label: Text(cert),
-              selected: sel,
-              onSelected: (v) {
-                final next = List<String>.from(_draft.certificates);
-                if (v) {
-                  next.add(cert);
-                } else {
-                  next.remove(cert);
-                }
-                setState(() => _draft = _draft.copyWith(certificates: next));
-              },
-            );
-          }).toList(),
-        ),
-      ],
+        );
+      },
     );
   }
 }

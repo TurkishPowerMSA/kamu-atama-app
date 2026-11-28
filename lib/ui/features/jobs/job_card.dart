@@ -1,8 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../domain/use_cases/eligibility_matcher.dart';
 import '../../core/theme/app_theme.dart';
 
-/// Ana Sayfa, İlanlar (Liste) ve Web Izgarası tarafından paylaşılan modern ilan kartı.
+/// Ana Sayfa, İlanlar (Liste) ve Web Izgarası tarafından paylaşılan taşmayan ilan kartı.
 class JobCard extends StatelessWidget {
   const JobCard({
     super.key,
@@ -35,92 +36,104 @@ class JobCard extends StatelessWidget {
           padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _InstitutionAvatar(
-                    name: job.institutionName,
-                    logoUrl: job.institutionLogoUrl,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          job.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${job.institutionName} · ${job.locationLabel}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _StatusBadge(status: result.status),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  _MetaPill('${job.quotaCount} kadro'),
-                  _MetaPill(
-                    daysText,
-                    highlight: days >= 0 && days <= 2,
-                  ),
-                  _MetaPill(job.kpssSummaryLabel),
-                  if (job.hasInterview != null) _MetaPill(job.interviewLabel),
-                  if (job.positions.isNotEmpty)
-                    _MetaPill('${job.positions.length} alt kadro'),
-                ],
-              ),
-              if (result.missingReasons.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Eksik: ${result.missingReasons.join(', ')}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: sem.warnFg),
-                ),
-              ],
-              const Spacer(),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    job.educationLevels.map((e) => e.label.split(' ').first).toSet().join(' / '),
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
                   Row(
-                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: isSaved ? 'Kaydı kaldır' : 'Kaydet',
-                        onPressed: onToggleSave,
-                        icon: Icon(
-                          isSaved ? Icons.bookmark : Icons.bookmark_border,
-                          size: 20,
+                      _InstitutionAvatar(
+                        name: job.institutionName,
+                        logoUrl: job.institutionLogoUrl,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              job.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${job.institutionName} · ${job.locationLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
                         ),
                       ),
-                      const Icon(Icons.arrow_forward_ios, size: 14),
+                      const SizedBox(width: 8),
+                      _StatusBadge(status: result.status),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _MetaPill('${job.quotaCount} kadro'),
+                      _MetaPill(daysText, highlight: days >= 0 && days <= 2),
+                      _MetaPill(job.kpssSummaryLabel),
+                      if (job.hasInterview != null) _MetaPill(job.interviewLabel),
+                      if (job.positions.isNotEmpty)
+                        _MetaPill('${job.positions.length} alt kadro'),
+                    ],
+                  ),
+                  if (result.missingReasons.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Eksik: ${result.missingReasons.join(', ')}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: sem.warnFg),
+                    ),
+                  ],
                 ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        job.educationLevels
+                            .map((e) => e.label.split(' ').first)
+                            .toSet()
+                            .join(' / '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: isSaved ? 'Kaydı kaldır' : 'Kaydet',
+                          onPressed: onToggleSave,
+                          icon: Icon(
+                            isSaved ? Icons.bookmark : Icons.bookmark_border,
+                            size: 20,
+                          ),
+                        ),
+                        const Icon(Icons.arrow_forward_ios, size: 14),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -145,10 +158,17 @@ class _InstitutionAvatar extends StatelessWidget {
       child: Text(letter, style: const TextStyle(fontWeight: FontWeight.w700)),
     );
     if (logoUrl == null || logoUrl!.isEmpty) return fallback;
+    var resolvedUrl = logoUrl!;
+    if (kIsWeb && resolvedUrl.contains('kamuilan.sbb.gov.tr/ilan_dosyalar/logolar/')) {
+      final fname = Uri.tryParse(resolvedUrl)?.pathSegments.lastOrNull;
+      if (fname != null && fname.isNotEmpty) {
+        resolvedUrl = '/logos/$fname';
+      }
+    }
 
     return ClipOval(
       child: Image.network(
-        logoUrl!,
+        resolvedUrl,
         width: 36,
         height: 36,
         fit: BoxFit.cover,

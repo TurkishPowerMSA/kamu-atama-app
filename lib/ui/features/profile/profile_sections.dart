@@ -1,0 +1,268 @@
+import 'package:material_ui/material_ui.dart';
+import '../../../core/constants/turkey_cities.dart';
+import '../../../domain/models/user_profile.dart';
+
+/// Profil ekranının 4 form bölümünü hem mobil sihirbazda hem web grid kartlarında paylaşır.
+class ProfileStep1Personal extends StatelessWidget {
+  const ProfileStep1Personal({
+    super.key,
+    required this.nickCtrl,
+    required this.ageCtrl,
+    required this.heightCtrl,
+    required this.weightCtrl,
+    required this.gender,
+    required this.cityCode,
+    required this.onGenderChanged,
+    required this.onCityChanged,
+  });
+
+  final TextEditingController nickCtrl;
+  final TextEditingController ageCtrl;
+  final TextEditingController heightCtrl;
+  final TextEditingController weightCtrl;
+  final CandidateGender gender;
+  final int? cityCode;
+  final ValueChanged<CandidateGender> onGenderChanged;
+  final ValueChanged<int?> onCityChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('1. Kişisel Bilgiler', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        const SizedBox(height: 12),
+        TextField(
+          controller: nickCtrl,
+          decoration: const InputDecoration(labelText: 'Takma Ad', border: OutlineInputBorder()),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: ageCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Yaş', border: OutlineInputBorder()),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: heightCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Boy (cm)', border: OutlineInputBorder()),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: weightCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Kilo (kg)', border: OutlineInputBorder()),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<CandidateGender>(
+          initialValue: gender,
+          decoration: const InputDecoration(labelText: 'Cinsiyet', border: OutlineInputBorder()),
+          items: CandidateGender.values
+              .map((g) => DropdownMenuItem(value: g, child: Text(g.label)))
+              .toList(),
+          onChanged: (g) {
+            if (g != null) onGenderChanged(g);
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<int?>(
+          initialValue: cityCode,
+          decoration: const InputDecoration(labelText: 'Yaşadığın İl', border: OutlineInputBorder()),
+          items: [
+            const DropdownMenuItem<int?>(value: null, child: Text('Seçiniz')),
+            ...turkeyCities.entries.map(
+              (e) => DropdownMenuItem<int?>(value: e.key, child: Text('${e.key} - ${e.value}')),
+            ),
+          ],
+          onChanged: onCityChanged,
+        ),
+      ],
+    );
+  }
+}
+
+class ProfileStep2Education extends StatelessWidget {
+  const ProfileStep2Education({
+    super.key,
+    required this.educationLevels,
+    required this.hasKpssScore,
+    required this.selectedKpssType,
+    required this.kpssScoreCtrl,
+    required this.onToggleEducation,
+    required this.onHasKpssChanged,
+    required this.onKpssTypeChanged,
+  });
+
+  final List<EducationLevel> educationLevels;
+  final bool hasKpssScore;
+  final String selectedKpssType;
+  final TextEditingController kpssScoreCtrl;
+  final ValueChanged<EducationLevel> onToggleEducation;
+  final ValueChanged<bool> onHasKpssChanged;
+  final ValueChanged<String> onKpssTypeChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('2. Eğitim ve KPSS', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: EducationLevel.values.map((lvl) {
+            return FilterChip(
+              label: Text(lvl.label),
+              selected: educationLevels.contains(lvl),
+              onSelected: (_) => onToggleEducation(lvl),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('KPSS Puanım Var'),
+          value: hasKpssScore,
+          onChanged: onHasKpssChanged,
+        ),
+        if (hasKpssScore) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: selectedKpssType,
+                  decoration: const InputDecoration(labelText: 'Puan Türü', border: OutlineInputBorder()),
+                  items: const ['P94', 'P93', 'P3', 'P10', 'P121']
+                      .map((p) => DropdownMenuItem(value: p, child: Text(p)))
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) onKpssTypeChanged(v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: kpssScoreCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Puan (ör: 78,50)', border: OutlineInputBorder()),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class ProfileStep3Special extends StatelessWidget {
+  const ProfileStep3Special({
+    super.key,
+    required this.draft,
+    required this.sgkCtrl,
+    required this.onToggleLicense,
+    required this.onDraftChanged,
+  });
+
+  final UserProfile draft;
+  final TextEditingController sgkCtrl;
+  final ValueChanged<String> onToggleLicense;
+  final ValueChanged<UserProfile> onDraftChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('3. Ehliyet ve Özel Durumlar', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: driverLicenseClasses.map((lic) {
+            return FilterChip(
+              label: Text(lic),
+              selected: draft.driverLicenses.contains(lic),
+              onSelected: (_) => onToggleLicense(lic),
+            );
+          }).toList(),
+        ),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Engelli Durumu (EKPSS)'),
+          value: draft.isDisabled,
+          onChanged: (v) => onDraftChanged(draft.copyWith(isDisabled: v)),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Özel Güvenlik Kimlik Kartı'),
+          value: draft.hasSecurityCard,
+          onChanged: (v) => onDraftChanged(draft.copyWith(hasSecurityCard: v)),
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Aktif Öğrencilik Durumu'),
+          value: draft.isActiveStudent,
+          onChanged: (v) => onDraftChanged(draft.copyWith(isActiveStudent: v)),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: sgkCtrl,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'SGK Prim / Deneyim Günü (isteğe bağlı)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class ProfileStep4Certificates extends StatelessWidget {
+  const ProfileStep4Certificates({
+    super.key,
+    required this.selectedCertificates,
+    required this.onToggleCertificate,
+  });
+
+  final List<String> selectedCertificates;
+  final ValueChanged<String> onToggleCertificate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('4. Sertifika ve Belgeler', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: commonCertificates.map((cert) {
+            return FilterChip(
+              label: Text(cert),
+              selected: selectedCertificates.contains(cert),
+              onSelected: (_) => onToggleCertificate(cert),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+}

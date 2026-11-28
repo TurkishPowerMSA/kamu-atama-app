@@ -6,7 +6,7 @@ import '../../core/logging/app_logger.dart';
 import '../../domain/models/job_listing.dart';
 import '../services/sample_jobs_data.dart';
 
-/// İlanları Supabase REST API'den çeker; yapılandırılmamışsa gömülü gerçek SBB snapshot'ına döner.
+/// İlanları İlan DB'sinden (DB1) çeker; boş veya çevrimdışıysa gömülü snapshot'a döner.
 class JobRepository {
   JobRepository({http.Client? client}) : _client = client ?? http.Client();
 
@@ -14,24 +14,23 @@ class JobRepository {
 
   Future<List<JobListing>> fetchJobs({
     int page = 0,
-    int pageSize = 150,
+    int pageSize = AppConfig.pageSize,
   }) async {
-    if (!AppConfig.isSupabaseConfigured) {
+    if (!AppConfig.isJobsDbConfigured) {
       return _loadBundledSnapshot();
     }
 
     final from = page * pageSize;
     final to = from + pageSize - 1;
     final uri = Uri.parse(
-      '${AppConfig.supabaseUrl}/rest/v1/job_listings?is_active=eq.true&order=application_end.asc',
+      '${AppConfig.jobsSupabaseUrl}/rest/v1/job_listings?is_active=eq.true&order=application_end.asc',
     );
 
     try {
       final resp = await _client.get(
         uri,
         headers: {
-          'apikey': AppConfig.supabaseAnonKey,
-          'Authorization': 'Bearer ${AppConfig.supabaseAnonKey}',
+          'apikey': AppConfig.jobsSupabaseAnonKey,
           'Range': '$from-$to',
         },
       ).timeout(const Duration(seconds: 12));
@@ -42,10 +41,10 @@ class JobRepository {
             .map((e) => JobListing.fromJson(e as Map<String, dynamic>))
             .toList();
         if (jobs.isNotEmpty) {
-          AppLogger.success('JobRepository', 'fetchJobs', '${jobs.length} ilan Supabase üzerinden çekildi');
+          AppLogger.success('JobRepository', 'fetchJobs', '${jobs.length} ilan DB1 üzerinden çekildi');
           return jobs;
         }
-        AppLogger.warn('JobRepository', 'fetchJobs', 'Supabase tablosu boş, yerel snapshot yükleniyor');
+        AppLogger.warn('JobRepository', 'fetchJobs', 'İlan DB boş, yerel snapshot yükleniyor');
         return await _loadBundledSnapshot();
       }
 

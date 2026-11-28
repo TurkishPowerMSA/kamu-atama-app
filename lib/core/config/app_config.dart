@@ -1,24 +1,37 @@
-/// Uygulama genelindeki sabit konfigürasyonlar ve ortam değişkenleri.
+/// Uygulama genelindeki sabit konfigürasyonlar ve ayrık veritabanı ayarları.
 class AppConfig {
   const AppConfig._();
 
   static const String appName = 'Kamu Atama';
 
-  /// Supabase proje URL ve herkese açık publishable anahtarı (--dart-define ile ezilebilir).
-  static const String supabaseUrl = String.fromEnvironment(
-    'SUPABASE_URL',
+  /// DB 1 — İlanlar ve kurum logoları veritabanı (public read + Edge Function sync).
+  static const String jobsSupabaseUrl = String.fromEnvironment(
+    'JOBS_SUPABASE_URL',
     defaultValue: 'https://yudvukfvkakvcxpztyvk.supabase.co',
   );
-  static const String supabaseAnonKey = String.fromEnvironment(
-    'SUPABASE_ANON_KEY',
+  static const String jobsSupabaseAnonKey = String.fromEnvironment(
+    'JOBS_SUPABASE_ANON_KEY',
     defaultValue: 'sb_publishable_qpQn4iT3gPcX8r-WJRArPQ_MibJH7Xq',
   );
 
-  static bool get isSupabaseConfigured =>
-      supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty;
+  /// DB 2 — Kullanıcılar, profiller, kayıtlı ilanlar ve Auth veritabanı.
+  static const String usersSupabaseUrl = String.fromEnvironment(
+    'USERS_SUPABASE_URL',
+    defaultValue: 'https://mqduwezopgxwekbdigmc.supabase.co',
+  );
+  static const String usersSupabaseAnonKey = String.fromEnvironment(
+    'USERS_SUPABASE_ANON_KEY',
+    defaultValue: 'sb_publishable_6wBDdkdSSVIO2e0Ma02Reg_AIVQa4iB',
+  );
+
+  static bool get isJobsDbConfigured =>
+      jobsSupabaseUrl.isNotEmpty && jobsSupabaseAnonKey.isNotEmpty;
+
+  static bool get isUsersDbConfigured =>
+      usersSupabaseUrl.isNotEmpty && usersSupabaseAnonKey.isNotEmpty;
 
   /// Bellek koruması için sayfa başına yüklenecek maksimum ilan sayısı.
-  static const int pageSize = 20;
+  static const int pageSize = 200;
 
   /// Arama çubuğu debounce süresi (milisaniye).
   static const int searchDebounceMs = 300;

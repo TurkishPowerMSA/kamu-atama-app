@@ -8,8 +8,6 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -35,32 +33,10 @@ jobs:
           flutter test
 
       - name: Build release APK (split per ABI for small download)
-        run: |
-          flutter build apk --release --split-per-abi \
-            --dart-define="SUPABASE_URL=${{ secrets.SUPABASE_URL }}" \
-            --dart-define="SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}"
+        run: flutter build apk --release --split-per-abi
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: kamu-atama-apk
           path: build/app/outputs/flutter-apk/*.apk
-
-      - name: Build Flutter Web (responsive site)
-        run: |
-          flutter build web --release --base-href "/kamu-atama-app/" \
-            --dart-define="SUPABASE_URL=${{ secrets.SUPABASE_URL }}" \
-            --dart-define="SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}"
-
-      - name: Upload Web Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: kamu-atama-web
-          path: build/web
-
-      - name: Deploy Web to GitHub Pages
-        if: github.ref == 'refs/heads/main'
-        uses: peaceiris/actions-gh-pages@v4
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: ./build/web

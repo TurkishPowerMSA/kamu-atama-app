@@ -1,7 +1,8 @@
-"""kamuilan.sbb.gov.tr canlı kamu ilanlarını ve PDF detaylarını çeken tarayıcı."""
+"""kamuilan.sbb.gov.tr canlı kamu ilanlarını, PDF şartlarını ve kurum logolarını çeken tarayıcı."""
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import html as html_mod
 import json
@@ -12,6 +13,7 @@ import subprocess
 import tempfile
 import urllib.request
 from datetime import date, timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
@@ -19,13 +21,20 @@ import fitz
 
 from pdf_parser import parse_pdf_requirements
 
+LOG_DIR = Path(__file__).resolve().parent / "logs"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(module)s | %(funcName)s | %(message)s",
+    handlers=[
+        RotatingFileHandler(LOG_DIR / "scraper.log", maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
 )
 logger = logging.getLogger("kamuilan_scraper")
 
 BASE_URL = "https://kamuilan.sbb.gov.tr/"
+DEFAULT_JOBS_DB_URL = "https://yudvukfvkakvcxpztyvk.supabase.co"
 CURL_BIN = "curl.exe" if os.name == "nt" else "curl"
 TR_MONTHS = {
     "ocak": 1, "şubat": 2, "mart": 3, "nisan": 4, "mayıs": 5, "haziran": 6,
@@ -82,18 +91,50 @@ def split_institution_and_title(raw_text: str) -> tuple[str, str]:
     return "Kamu Kurumu", cleaned
 
 
-def fetch_kamuilan_listings(limit: int = 120) -> list[dict[str, Any]]:
-    """kamuilan.sbb.gov.tr ana sayfasını ve her ilanın PDF içeriğini çeker."""
-    cj = os.path.join(tempfile.gettempdir(), "kamuilan_cj.txt")
-    home_file = cj + ".home.html"
+def _download_logo_b64(cj: str, logo_src: str, tmp_dir: str, logos_dir: Path | None) -> tuple[str | None, str | None]:
+    """Kurum logosunu oturum çereziyle indirip base64 ve dosya adını döner."""
+    filename = Path(logo_src.split("?")[0]).name
+    if not re.match(r"^[a-zA-Z0-9_.-]+\.(png|jpg|jpeg|webp)$", filename, flags=re.I):
+        return None, None
+    remote_url = BASE_URL + logo_src.lstrip("./")
+    local_tmp = Path(tmp_dir) / f"logo_{filename}"
+    try:
+        subprocess.run(
+            [CURL_BIN, "-skL", "--max-time", "10", "-b", cj, "-e", BASE_URL, "-o", str(local_tmp), remote_url],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        raw = local_tmp.read_bytes()
+        if len(raw) < 100:
+            return None, None
+        if logos_dir is not None:
+            logos_dir.mkdir(parents=True, exist_ok=True)
+            (logos_dir / filename).write_bytes(raw)
+        return filename, base64.b64encode(raw).decode("ascii")
+    except Exception as exc:
+        logger.warning("[SCRAPER][logo] ⚠️ Logo indirilemedi (%s): %s", filename, exc)
+        return None, None
+    finally:
+        if local_tmp.exists():
+            local_tmp.unlink()
+
+
+def fetch_kamuilan_listings(
+    limit: int = 150,
+    logos_dir: Path | None = None,
+    supabase_url: str = DEFAULT_JOBS_DB_URL,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """kamuilan.sbb.gov.tr ana sayfasını, PDF içeriğini ve logoları çeker."""
+    tmp_dir = tempfile.mkdtemp(prefix="kamuilan_")
+    cj = os.path.join(tmp_dir, "cookies.txt")
+    home_file = os.path.join(tmp_dir, "home.html")
     records: list[dict[str, Any]] = []
+    logos_b64: dict[str, str] = {}
     seen_titles: set[str] = set()
 
     try:
-        subprocess.run(
-            [CURL_BIN, "-skL", "--max-time", "25", "-c", cj, "-o", home_file, BASE_URL],
-            check=True,
-        )
+        subprocess.run([CURL_BIN, "-skL", "--max-time", "25", "-c", cj, "-o", home_file, BASE_URL], check=True)
         k_html = Path(home_file).read_text(encoding="utf-8", errors="replace")
         clean = re.sub(r'<input[^>]+__VIEWSTATE[^>]*>|<script.*?</script>|<style.*?</style>', "", k_html, flags=re.I | re.S)
         links = re.findall(r'<a[^>]+href=["\']([^"\']*ilanDetay\.aspx\?kod=[^"\']+)["\'][^>]*>(.*?)</a>', clean, flags=re.I | re.S)
@@ -108,18 +149,27 @@ def fetch_kamuilan_listings(limit: int = 120) -> list[dict[str, Any]]:
                 continue
             seen_titles.add(norm_key)
 
-            is_cancelled = "iptal ilanı" in raw_txt.lower()
-            is_correction = "düzeltme ilanı" in raw_txt.lower()
-            if is_cancelled:
+            if "iptal ilanı" in raw_txt.lower():
                 continue
-
+            is_correction = "düzeltme ilanı" in raw_txt.lower()
             start_dt, end_dt = parse_tr_date_range(raw_txt, ref_year)
             logo_m = re.search(r'src=["\']([^"\']*logolar/[^"\'#]+)', inner, flags=re.I)
-            logo_url = BASE_URL + logo_m.group(1).lstrip("./") if logo_m else None
+
+            logo_public_url: str | None = None
+            if logo_m:
+                fname = Path(logo_m.group(1).split("?")[0]).name
+                if fname not in logos_b64:
+                    dl_name, b64 = _download_logo_b64(cj, logo_m.group(1), tmp_dir, logos_dir)
+                    if dl_name and b64:
+                        logos_b64[dl_name] = b64
+                if fname in logos_b64:
+                    logo_public_url = f"{supabase_url.rstrip('/')}/storage/v1/object/public/logos/{fname}"
+                elif logos_dir is not None and (logos_dir / fname).exists():
+                    logo_public_url = f"/logos/{fname}"
+
             det_url = BASE_URL + html_mod.unescape(href).lstrip("/")
             ext_key = hashlib.sha256(norm_key.encode("utf-8")).hexdigest()[:24]
-
-            pdf_path = cj + f".{ext_key}.pdf"
+            pdf_path = os.path.join(tmp_dir, f"{ext_key}.pdf")
             parsed: dict[str, Any] = {}
             try:
                 subprocess.run(
@@ -147,7 +197,7 @@ def fetch_kamuilan_listings(limit: int = 120) -> list[dict[str, Any]]:
                 "external_key": ext_key,
                 "title": title[:140],
                 "institution_name": inst[:90],
-                "institution_logo_url": logo_url,
+                "institution_logo_url": logo_public_url,
                 "category": infer_category(f"{inst} {title}"),
                 "quota_count": extract_quota_from_title(title),
                 "publish_date": start_dt.isoformat(),
@@ -164,43 +214,64 @@ def fetch_kamuilan_listings(limit: int = 120) -> list[dict[str, Any]]:
             if len(records) >= limit:
                 break
 
-        logger.info("[SCRAPER][fetch_kamuilan] ✅ %d tekil aktif ilan ayrıştırıldı", len(records))
-        return records
+        logger.info("[SCRAPER][fetch_kamuilan] ✅ %d tekil aktif ilan + %d logo çekildi", len(records), len(logos_b64))
+        return records, logos_b64
     finally:
-        for p in (cj, home_file):
-            if Path(p).exists():
-                Path(p).unlink()
+        for entry in Path(tmp_dir).glob("*"):
+            entry.unlink(missing_ok=True)
+        Path(tmp_dir).rmdir()
 
 
-def save_outputs(records: list[dict[str, Any]]) -> None:
-    snapshot_path = Path(__file__).resolve().parent.parent / "assets" / "data" / "jobs_snapshot.json"
+def _post_json(url: str, payload: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), method="POST", headers=headers)
+    with urllib.request.urlopen(req, timeout=45) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def save_outputs(records: list[dict[str, Any]], logos_b64: dict[str, str]) -> None:
+    snapshot_out = os.getenv("SNAPSHOT_OUT")
+    snapshot_path = Path(snapshot_out) if snapshot_out else Path(__file__).resolve().parent.parent / "assets" / "data" / "jobs_snapshot.json"
     snapshot_path.parent.mkdir(parents=True, exist_ok=True)
     snapshot_path.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
     logger.info("[SCRAPER][save_outputs] ✅ Yerel snapshot yazıldı: %s (%d ilan)", snapshot_path, len(records))
 
-    supabase_url = os.getenv("SUPABASE_URL", "").rstrip("/")
+    supabase_url = os.getenv("SUPABASE_URL", DEFAULT_JOBS_DB_URL).rstrip("/")
+    sync_key = os.getenv("SCRAPER_SYNC_KEY", "")
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-    if not supabase_url or not service_key:
+    payload_rows = [{k: v for k, v in r.items() if k not in ("id", "city_names")} for r in records]
+
+    if sync_key:
+        fn_url = f"{supabase_url}/functions/v1/sync-jobs"
+        hdrs = {"Content-Type": "application/json", "x-sync-key": sync_key}
+        logo_items = list(logos_b64.items())
+        for i in range(0, len(logo_items), 15):
+            chunk_logos = dict(logo_items[i : i + 15])
+            _post_json(fn_url, {"jobs": [], "logos": chunk_logos}, hdrs)
+        res = _post_json(fn_url, {"jobs": payload_rows, "logos": {}}, hdrs)
+        logger.info("[SCRAPER][save_outputs] ✅ Edge sync tamamlandı: %s", res)
         return
 
-    payload_rows = [{k: v for k, v in r.items() if k not in ("id", "city_names")} for r in records]
-    endpoint = f"{supabase_url}/rest/v1/job_listings?on_conflict=external_key"
-    req = urllib.request.Request(
-        endpoint,
-        data=json.dumps(payload_rows).encode("utf-8"),
-        method="POST",
-        headers={
-            "apikey": service_key,
-            "Authorization": f"Bearer {service_key}",
-            "Content-Type": "application/json",
-            "Prefer": "resolution=merge-duplicates",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        logger.info("[SCRAPER][save_outputs] ✅ Supabase upsert: %s", resp.status)
+    if service_key:
+        endpoint = f"{supabase_url}/rest/v1/job_listings?on_conflict=external_key"
+        req = urllib.request.Request(
+            endpoint,
+            data=json.dumps(payload_rows).encode("utf-8"),
+            method="POST",
+            headers={
+                "apikey": service_key,
+                "Authorization": f"Bearer {service_key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=merge-duplicates",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            logger.info("[SCRAPER][save_outputs] ✅ Supabase doğrudan upsert: %s", resp.status)
 
 
 if __name__ == "__main__":
-    data = fetch_kamuilan_listings(limit=120)
+    raw_logos = os.getenv("LOGOS_OUT_DIR")
+    logos_dir = Path(raw_logos) if raw_logos else None
+    sb_url = os.getenv("SUPABASE_URL", DEFAULT_JOBS_DB_URL)
+    data, logos = fetch_kamuilan_listings(limit=150, logos_dir=logos_dir, supabase_url=sb_url)
     if data:
-        save_outputs(data)
+        save_outputs(data, logos)

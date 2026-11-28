@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../core/logging/app_logger.dart';
 import '../../data/repositories/job_repository.dart';
@@ -21,6 +22,7 @@ class AppController extends ChangeNotifier {
 
   AuthSession? _session;
   AuthSession? get session => _session;
+  bool get isSignedIn => _session != null;
 
   UserProfile _profile = const UserProfile();
   UserProfile get profile => _profile;
@@ -46,7 +48,7 @@ class AppController extends ChangeNotifier {
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
-  int _currentTab = 0;
+  int _currentTab = kIsWeb ? 1 : 0;
   int get currentTab => _currentTab;
 
   void setTab(int index) {
@@ -71,6 +73,9 @@ class AppController extends ChangeNotifier {
       ]);
 
       _profile = results[0] as UserProfile;
+      if (kIsWeb && !_profile.onboardingDone) {
+        _profile = _profile.copyWith(onboardingDone: true);
+      }
       _savedJobs = results[1] as Map<String, SavedJobStatus>;
       _themeMode = _parseThemeMode(results[2] as String);
       _filterAlerts = results[3] as List<String>;
@@ -96,6 +101,10 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> signInWithGoogle() async {
+    await _authService.launchGoogleSignIn();
+  }
+
   Future<void> signIn(String email, String password) async {
     _session = await _authService.signIn(email, password);
     final remote = await _authService.fetchRemoteProfile(_session!);
@@ -118,7 +127,7 @@ class AppController extends ChangeNotifier {
   Future<void> signOut() async {
     await _authService.signOut();
     _session = null;
-    if (_currentTab > 3) _currentTab = 0;
+    if (_currentTab > 3) _currentTab = kIsWeb ? 1 : 0;
     notifyListeners();
   }
 
@@ -175,7 +184,8 @@ class AppController extends ChangeNotifier {
 
   Future<void> toggleSaveJob(String jobId) async {
     final next = Map<String, SavedJobStatus>.from(_savedJobs);
-    if (next.containsKey(jobId)) {
+    final removed = next.containsKey(jobId);
+    if (removed) {
       next.remove(jobId);
     } else {
       next[jobId] = SavedJobStatus.saved;
@@ -183,6 +193,9 @@ class AppController extends ChangeNotifier {
     _savedJobs = next;
     notifyListeners();
     await _storage.saveSavedJobs(next);
+    if (_session != null) {
+      await _authService.syncSavedJob(_session!, jobId, removed ? null : SavedJobStatus.saved);
+    }
   }
 
   Future<void> updateSavedStatus(String jobId, SavedJobStatus status) async {
@@ -191,6 +204,9 @@ class AppController extends ChangeNotifier {
     _savedJobs = next;
     notifyListeners();
     await _storage.saveSavedJobs(next);
+    if (_session != null) {
+      await _authService.syncSavedJob(_session!, jobId, status);
+    }
   }
 
   Future<void> addFilterAlert(String label) async {

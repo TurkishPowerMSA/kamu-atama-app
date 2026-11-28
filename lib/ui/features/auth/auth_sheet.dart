@@ -2,19 +2,31 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/theme/app_theme.dart';
 
-/// Web, Android ve iOS arasında tek kimlik oturum penceresi.
-void showAuthSheet(BuildContext context, AppController controller) {
+/// Web, Android ve iOS arasında tek kimlik (Google + E-posta) oturum penceresi.
+void showAuthSheet(
+  BuildContext context,
+  AppController controller, {
+  String? promptMessage,
+}) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (ctx) => _AuthSheetContent(controller: controller),
+    builder: (ctx) => _AuthSheetContent(
+      controller: controller,
+      promptMessage: promptMessage,
+    ),
   );
 }
 
 class _AuthSheetContent extends StatefulWidget {
-  const _AuthSheetContent({required this.controller});
+  const _AuthSheetContent({
+    required this.controller,
+    this.promptMessage,
+  });
+
   final AppController controller;
+  final String? promptMessage;
 
   @override
   State<_AuthSheetContent> createState() => _AuthSheetContentState();
@@ -34,7 +46,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
     super.dispose();
   }
 
-  Future<void> _submit() async {
+  Future<void> _submitEmail() async {
     setState(() {
       _busy = true;
       _error = null;
@@ -50,6 +62,23 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
       setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _submitGoogle() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.signInWithGoogle();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceFirst('Exception: ', '');
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -107,7 +136,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'Profilin ve kayıtlı ilanların Web, Android ve iOS arasında tek hesapla eşitlenir.',
+                      'Profilin, kayıtlı ilanların ve filtre alarmların Web ve telefonunda tek hesapla eşitlenir.',
                     ),
                     const SizedBox(height: 16),
                     SizedBox(
@@ -128,18 +157,44 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _isRegister ? 'Tek Hesap Oluştur' : 'Tek Hesap ile Giriş',
+                      _isRegister ? 'Ücretsiz Hesap Oluştur' : 'Giriş Yap',
                       style: Theme.of(context)
                           .textTheme
                           .titleLarge
                           ?.copyWith(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 4),
-                    const Text(
-                      'Web ve telefonunda aynı profil, kayıtlı ilanlar ve filtre alarmları için giriş yap.',
-                      style: TextStyle(fontSize: 12),
+                    Text(
+                      widget.promptMessage ??
+                          'Sana özel KPSS/şart eşleştirmesi, kaydetme ve bildirim alarmları için giriş yap.',
+                      style: const TextStyle(fontSize: 12),
                     ),
                     const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: OutlinedButton.icon(
+                        onPressed: _busy ? null : _submitGoogle,
+                        icon: const Icon(Icons.g_mobiledata, size: 28),
+                        label: const Text(
+                          'Google ile Devam Et',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Row(
+                        children: [
+                          Expanded(child: Divider()),
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 10),
+                            child: Text('veya e-posta ile', style: TextStyle(fontSize: 12)),
+                          ),
+                          Expanded(child: Divider()),
+                        ],
+                      ),
+                    ),
                     TextField(
                       controller: _emailCtrl,
                       keyboardType: TextInputType.emailAddress,
@@ -169,7 +224,7 @@ class _AuthSheetContentState extends State<_AuthSheetContent> {
                       width: double.infinity,
                       height: 46,
                       child: FilledButton(
-                        onPressed: _busy ? null : _submit,
+                        onPressed: _busy ? null : _submitEmail,
                         child: _busy
                             ? const SizedBox(
                                 width: 20,

@@ -1,13 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'app_state.dart';
 import '../features/admin/admin_screen.dart';
+import '../features/auth/auth_sheet.dart';
 import '../features/calendar/calendar_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/jobs/jobs_screen.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/profile/profile_wizard_screen.dart';
 
-/// Mobil (NavigationBar) ve Web/Masaüstü (NavigationRail + animasyonlu geçiş) uyumlu kabuk.
+/// Mobil (NavigationBar + Onboarding) ve Web (doğrudan ilan akışı + NavigationRail) kabuğu.
 class AppShell extends StatelessWidget {
   const AppShell({super.key, required this.controller});
   final AppController controller;
@@ -44,13 +46,14 @@ class AppShell extends StatelessWidget {
           );
         }
 
-        if (!controller.profile.onboardingDone) {
+        // Web ziyaretçileri giriş animasyonu/sihirbazı görmeden doğrudan ilanları görür.
+        if (!kIsWeb && !controller.profile.onboardingDone) {
           return OnboardingScreen(controller: controller);
         }
 
         final isAdmin = controller.session?.isAdmin ?? false;
         final safeTab = (!isAdmin && controller.currentTab > 3)
-            ? 0
+            ? (kIsWeb ? 1 : 0)
             : controller.currentTab;
 
         final currentPage = switch (safeTab) {
@@ -76,31 +79,101 @@ class AppShell extends StatelessWidget {
             ),
         };
 
-        final body = AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          child: currentPage,
-        );
+        final body = kIsWeb
+            ? currentPage
+            : AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: currentPage,
+              );
 
         return LayoutBuilder(
           builder: (context, constraints) {
             final isDesktopWeb = constraints.maxWidth >= 900;
             if (isDesktopWeb) {
+              final extended = constraints.maxWidth >= 1150;
+              final isDark = Theme.of(context).brightness == Brightness.dark;
               return Scaffold(
                 body: SafeArea(
                   child: Row(
                     children: [
                       NavigationRail(
-                        extended: constraints.maxWidth >= 1150,
+                        extended: extended,
                         selectedIndex: safeTab,
                         onDestinationSelected: controller.setTab,
                         leading: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Icon(
-                            Icons.account_balance,
-                            color: Theme.of(context).colorScheme.primary,
-                            size: 28,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.account_balance,
+                                color: Theme.of(context).colorScheme.primary,
+                                size: 28,
+                              ),
+                              if (extended) ...[
+                                const SizedBox(width: 8),
+                                const Text(
+                                  'Kamu Atama',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        trailing: Expanded(
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: isDark ? 'Açık Tema' : 'Koyu Tema',
+                                    onPressed: () => controller.toggleDarkMode(
+                                      Theme.of(context).brightness,
+                                    ),
+                                    icon: Icon(
+                                      isDark ? Icons.light_mode : Icons.dark_mode,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  extended
+                                      ? FilledButton.tonalIcon(
+                                          onPressed: () =>
+                                              showAuthSheet(context, controller),
+                                          icon: Icon(
+                                            controller.isSignedIn
+                                                ? Icons.verified_user
+                                                : Icons.login,
+                                            size: 18,
+                                          ),
+                                          label: Text(
+                                            controller.isSignedIn
+                                                ? 'Hesabım'
+                                                : 'Giriş Yap',
+                                          ),
+                                        )
+                                      : IconButton(
+                                          tooltip: controller.isSignedIn
+                                              ? controller.session!.email
+                                              : 'Giriş Yap',
+                                          onPressed: () =>
+                                              showAuthSheet(context, controller),
+                                          icon: Icon(
+                                            controller.isSignedIn
+                                                ? Icons.verified_user
+                                                : Icons.login,
+                                          ),
+                                        ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                         destinations: [

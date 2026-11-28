@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/constants/turkey_cities.dart';
@@ -7,12 +8,14 @@ import '../../../domain/models/user_profile.dart';
 import '../../../domain/use_cases/eligibility_matcher.dart';
 import '../../core/app_state.dart';
 import '../../core/theme/app_theme.dart';
+import '../auth/auth_sheet.dart';
 import 'job_card.dart';
 import 'job_detail_sheet.dart';
+import 'jobs_filter_sidebar.dart';
 
 enum DeadlineFilter { all, today, within7Days }
 
-/// Hem Mobil (tek sütun + filtre modal) hem Web (solda filtre çubuğu + sağda 2 sütun grid) uyumlu ilan ekranı.
+/// Mobil ve Responsive Web ilan akışı. Web ziyaretçisi doğrudan ilanlarla başlar.
 class JobsScreen extends StatefulWidget {
   const JobsScreen({super.key, required this.controller});
   final AppController controller;
@@ -62,34 +65,32 @@ class _JobsScreenState extends State<JobsScreen> {
     });
   }
 
+  bool _ensureWebAuthIfNeeded(String reason) {
+    if (!kIsWeb || widget.controller.isSignedIn) return true;
+    showAuthSheet(context, widget.controller, promptMessage: reason);
+    return false;
+  }
+
   List<MatchResult> _applyFilters(List<MatchResult> all) {
     return all.where((m) {
       final job = m.job;
       if (_personalOnly && m.status != _matchTab) return false;
-      if (_selectedCategory != null && job.category != _selectedCategory) {
-        return false;
-      }
-      if (_selectedEducation != null &&
-          !job.educationLevels.contains(_selectedEducation)) {
+      if (_selectedCategory != null && job.category != _selectedCategory) return false;
+      if (_selectedEducation != null && !job.educationLevels.contains(_selectedEducation)) {
         return false;
       }
       if (_onlyKpssFree && job.kpssRequired) return false;
       if (_onlyNoInterview && job.hasInterview != false) return false;
       final days = job.daysLeft();
       if (_deadlineFilter == DeadlineFilter.today && days != 0) return false;
-      if (_deadlineFilter == DeadlineFilter.within7Days &&
-          (days < 0 || days > 7)) {
+      if (_deadlineFilter == DeadlineFilter.within7Days && (days < 0 || days > 7)) {
         return false;
       }
-      if (_selectedCityCode != null &&
-          !job.isNationwide &&
-          !job.cityCodes.contains(_selectedCityCode)) {
+      if (_selectedCityCode != null && !job.isNationwide && !job.cityCodes.contains(_selectedCityCode)) {
         return false;
       }
       if (_searchQuery.isNotEmpty) {
-        final hay =
-            '${job.title} ${job.institutionName} ${job.locationLabel}'
-                .toLowerCase();
+        final hay = '${job.title} ${job.institutionName} ${job.locationLabel}'.toLowerCase();
         if (!hay.contains(_searchQuery)) return false;
       }
       return true;
@@ -104,14 +105,8 @@ class _JobsScreenState extends State<JobsScreen> {
         return Column(
           children: [
             ListTile(
-              title: const Text(
-                'İl Filtresi Seç (81 İl)',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              trailing: TextButton(
-                onPressed: () => Navigator.pop(ctx, 0),
-                child: const Text('Tüm Türkiye'),
-              ),
+              title: const Text('İl Filtresi Seç (81 İl)', style: TextStyle(fontWeight: FontWeight.w700)),
+              trailing: TextButton(onPressed: () => Navigator.pop(ctx, 0), child: const Text('Tüm Türkiye')),
             ),
             const Divider(height: 1),
             Expanded(
@@ -143,131 +138,48 @@ class _JobsScreenState extends State<JobsScreen> {
       builder: (context, _) {
         final all = widget.controller.matchResults;
         final filtered = _applyFilters(all);
-        final eligibleCount =
-            all.where((m) => m.status == MatchStatus.eligible).length;
-        final oneMissingCount =
-            all.where((m) => m.status == MatchStatus.oneMissing).length;
+        final eligibleCount = all.where((m) => m.status == MatchStatus.eligible).length;
+        final oneMissingCount = all.where((m) => m.status == MatchStatus.oneMissing).length;
         final opportunities = EligibilityMatcher.certificateOpportunities(all);
 
         return LayoutBuilder(
           builder: (context, constraints) {
             final isDesktopWeb = constraints.maxWidth >= 900;
-            if (isDesktopWeb) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 280,
-                    child: _buildSidebarFilters(context),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: _buildMainContent(
-                      context,
-                      filtered: filtered,
-                      eligibleCount: eligibleCount,
-                      oneMissingCount: oneMissingCount,
-                      opportunities: opportunities,
-                      isDesktopWeb: true,
-                    ),
-                  ),
-                ],
-              );
-            }
-            return _buildMainContent(
+            final main = _buildMainContent(
               context,
               filtered: filtered,
               eligibleCount: eligibleCount,
               oneMissingCount: oneMissingCount,
               opportunities: opportunities,
-              isDesktopWeb: false,
+              isDesktopWeb: isDesktopWeb,
+            );
+            if (!isDesktopWeb) return main;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 280,
+                  child: JobsFilterSidebar(
+                    deadlineFilter: _deadlineFilter,
+                    selectedEducation: _selectedEducation,
+                    onlyKpssFree: _onlyKpssFree,
+                    onlyNoInterview: _onlyNoInterview,
+                    selectedCityCode: _selectedCityCode,
+                    onClear: _clearFilters,
+                    onDeadlineChanged: (f) => setState(() => _deadlineFilter = f),
+                    onEducationChanged: (e) => setState(() => _selectedEducation = e),
+                    onKpssFreeChanged: (v) => setState(() => _onlyKpssFree = v),
+                    onNoInterviewChanged: (v) => setState(() => _onlyNoInterview = v),
+                    onOpenCityPicker: _openCityPicker,
+                  ),
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: main),
+              ],
             );
           },
         );
       },
-    );
-  }
-
-  Widget _buildSidebarFilters(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text('Filtreler', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-            TextButton(onPressed: _clearFilters, child: const Text('Temizle')),
-          ],
-        ),
-        const Divider(),
-        const Text('Son Başvuru', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-        const SizedBox(height: 6),
-        ...DeadlineFilter.values.map(
-          (f) {
-            final selected = _deadlineFilter == f;
-            return ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                selected
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-                size: 20,
-                color: selected ? Theme.of(context).colorScheme.primary : null,
-              ),
-              title: Text(switch (f) {
-                DeadlineFilter.all => 'Hepsi',
-                DeadlineFilter.today => 'Bugün kapananlar',
-                DeadlineFilter.within7Days => '7 gün içinde kapananlar',
-              }),
-              onTap: () => setState(() => _deadlineFilter = f),
-            );
-          },
-        ),
-        const Divider(),
-        const Text('Öğrenim Düzeyi', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: EducationLevel.values
-              .map(
-                (e) => FilterChip(
-                  label: Text(e.label.split(' ').first),
-                  selected: _selectedEducation == e,
-                  onSelected: (_) => setState(
-                    () => _selectedEducation = _selectedEducation == e ? null : e,
-                  ),
-                ),
-              )
-              .toList(),
-        ),
-        const Divider(),
-        SwitchListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: const Text("Sadece KPSS'siz"),
-          value: _onlyKpssFree,
-          onChanged: (v) => setState(() => _onlyKpssFree = v),
-        ),
-        SwitchListTile(
-          dense: true,
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Sadece Mülakatsız'),
-          value: _onlyNoInterview,
-          onChanged: (v) => setState(() => _onlyNoInterview = v),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: _openCityPicker,
-          icon: const Icon(Icons.location_city_outlined, size: 18),
-          label: Text(
-            _selectedCityCode == null
-                ? 'İl Seç (Tümü)'
-                : turkeyCities[_selectedCityCode!]!,
-          ),
-        ),
-      ],
     );
   }
 
@@ -291,22 +203,26 @@ class _JobsScreenState extends State<JobsScreen> {
                   Expanded(
                     child: SegmentedButton<bool>(
                       segments: [
-                        const ButtonSegment(
-                          value: false,
-                          icon: Icon(Icons.work_outline),
-                          label: Text('Tüm İlanlar'),
-                        ),
-                        ButtonSegment(
-                          value: true,
-                          icon: const Icon(Icons.verified_user_outlined),
-                          label: Text('Sana Özel ($eligibleCount)'),
-                        ),
+                        const ButtonSegment(value: false, icon: Icon(Icons.work_outline), label: Text('Tüm İlanlar')),
+                        ButtonSegment(value: true, icon: const Icon(Icons.verified_user_outlined), label: Text('Sana Özel ($eligibleCount)')),
                       ],
                       selected: {_personalOnly},
-                      onSelectionChanged: (s) =>
-                          setState(() => _personalOnly = s.first),
+                      onSelectionChanged: (s) {
+                        if (s.first && !_ensureWebAuthIfNeeded('Sana özel KPSS ve şart eşleştirmesi için Google veya e-posta ile giriş yap.')) {
+                          return;
+                        }
+                        setState(() => _personalOnly = s.first);
+                      },
                     ),
                   ),
+                  if (kIsWeb && !widget.controller.isSignedIn) ...[
+                    const SizedBox(width: 10),
+                    FilledButton.tonalIcon(
+                      onPressed: () => showAuthSheet(context, widget.controller),
+                      icon: const Icon(Icons.login, size: 18),
+                      label: const Text('Giriş Yap'),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 10),
@@ -320,9 +236,7 @@ class _JobsScreenState extends State<JobsScreen> {
                         hintText: 'Kurum, unvan veya şehir ara...',
                         prefixIcon: const Icon(Icons.search),
                         isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
                       ),
                     ),
                   ),
@@ -331,132 +245,64 @@ class _JobsScreenState extends State<JobsScreen> {
                     OutlinedButton.icon(
                       onPressed: _openCityPicker,
                       icon: const Icon(Icons.map_outlined, size: 18),
-                      label: Text(
-                        _selectedCityCode == null
-                            ? 'İl'
-                            : turkeyCities[_selectedCityCode!]!,
-                      ),
+                      label: Text(_selectedCityCode == null ? 'İl' : turkeyCities[_selectedCityCode!]!),
                     ),
                   ],
                 ],
               ),
-              if (!isDesktopWeb) ...[
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      FilterChip(
-                        label: const Text("KPSS'siz"),
-                        selected: _onlyKpssFree,
-                        onSelected: (v) => setState(() => _onlyKpssFree = v),
-                      ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    if (!isDesktopWeb) ...[
+                      FilterChip(label: const Text("KPSS'siz"), selected: _onlyKpssFree, onSelected: (v) => setState(() => _onlyKpssFree = v)),
                       const SizedBox(width: 6),
-                      FilterChip(
-                        label: const Text('Mülakatsız'),
-                        selected: _onlyNoInterview,
-                        onSelected: (v) => setState(() => _onlyNoInterview = v),
-                      ),
+                      FilterChip(label: const Text('Mülakatsız'), selected: _onlyNoInterview, onSelected: (v) => setState(() => _onlyNoInterview = v)),
                       const SizedBox(width: 6),
-                      FilterChip(
-                        label: const Text('Tümü'),
-                        selected: _selectedCategory == null,
-                        onSelected: (_) =>
-                            setState(() => _selectedCategory = null),
-                      ),
-                      ...JobCategory.values.map(
-                        (cat) => Padding(
-                          padding: const EdgeInsets.only(left: 6),
-                          child: FilterChip(
-                            label: Text(cat.label),
-                            selected: _selectedCategory == cat,
-                            onSelected: (_) => setState(
-                              () => _selectedCategory =
-                                  _selectedCategory == cat ? null : cat,
-                            ),
-                          ),
+                    ],
+                    FilterChip(
+                      label: Text(isDesktopWeb ? 'Tüm Kategoriler' : 'Tümü'),
+                      selected: _selectedCategory == null,
+                      onSelected: (_) => setState(() => _selectedCategory = null),
+                    ),
+                    ...JobCategory.values.map(
+                      (cat) => Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: FilterChip(
+                          label: Text(cat.label),
+                          selected: _selectedCategory == cat,
+                          onSelected: (_) => setState(() => _selectedCategory = _selectedCategory == cat ? null : cat),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ] else ...[
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      FilterChip(
-                        label: const Text('Tüm Kategoriler'),
-                        selected: _selectedCategory == null,
-                        onSelected: (_) =>
-                            setState(() => _selectedCategory = null),
-                      ),
-                      ...JobCategory.values.map(
-                        (cat) => Padding(
-                          padding: const EdgeInsets.only(left: 6),
-                          child: FilterChip(
-                            label: Text(cat.label),
-                            selected: _selectedCategory == cat,
-                            onSelected: (_) => setState(
-                              () => _selectedCategory =
-                                  _selectedCategory == cat ? null : cat,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
               if (_personalOnly) ...[
                 const SizedBox(height: 8),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ChoiceChip(
-                        label: Text('Uygun ($eligibleCount)'),
-                        selected: _matchTab == MatchStatus.eligible,
-                        onSelected: (_) =>
-                            setState(() => _matchTab = MatchStatus.eligible),
-                      ),
+                      ChoiceChip(label: Text('Uygun ($eligibleCount)'), selected: _matchTab == MatchStatus.eligible, onSelected: (_) => setState(() => _matchTab = MatchStatus.eligible)),
                       const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: Text('Tek Eksik ($oneMissingCount)'),
-                        selected: _matchTab == MatchStatus.oneMissing,
-                        onSelected: (_) =>
-                            setState(() => _matchTab = MatchStatus.oneMissing),
-                      ),
+                      ChoiceChip(label: Text('Tek Eksik ($oneMissingCount)'), selected: _matchTab == MatchStatus.oneMissing, onSelected: (_) => setState(() => _matchTab = MatchStatus.oneMissing)),
                       const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Uygun Değil'),
-                        selected: _matchTab == MatchStatus.ineligible,
-                        onSelected: (_) =>
-                            setState(() => _matchTab = MatchStatus.ineligible),
-                      ),
+                      ChoiceChip(label: const Text('Uygun Değil'), selected: _matchTab == MatchStatus.ineligible, onSelected: (_) => setState(() => _matchTab = MatchStatus.ineligible)),
                     ],
                   ),
                 ),
               ],
-              if (_personalOnly &&
-                  _matchTab == MatchStatus.oneMissing &&
-                  opportunities.isNotEmpty) ...[
+              if (_personalOnly && _matchTab == MatchStatus.oneMissing && opportunities.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: sem.heroStart,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  decoration: BoxDecoration(color: sem.heroStart, borderRadius: BorderRadius.circular(12)),
                   child: Text(
                     '🏅 ${opportunities.entries.first.key} belgen olsa +${opportunities.entries.first.value} ilana daha başvurabilirsin',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -468,28 +314,20 @@ class _JobsScreenState extends State<JobsScreen> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                '${filtered.length} ilan listeleniyor',
-                style: Theme.of(context).textTheme.labelMedium,
-              ),
-              if (_selectedCategory != null ||
-                  _selectedCityCode != null ||
-                  _onlyKpssFree ||
-                  _onlyNoInterview)
+              Text('${filtered.length} ilan listeleniyor', style: Theme.of(context).textTheme.labelMedium),
+              if (_selectedCategory != null || _selectedCityCode != null || _onlyKpssFree || _onlyNoInterview)
                 TextButton.icon(
                   onPressed: () {
+                    if (!_ensureWebAuthIfNeeded('Filtre bildirimlerini kaydetmek için giriş yap.')) return;
                     final parts = [
-                      if (_selectedCityCode != null)
-                        turkeyCities[_selectedCityCode!],
+                      if (_selectedCityCode != null) turkeyCities[_selectedCityCode!],
                       if (_selectedCategory != null) _selectedCategory!.label,
                       if (_onlyKpssFree) "KPSS'siz",
                       if (_onlyNoInterview) 'Mülakatsız',
                     ];
                     final label = parts.join(' · ');
                     widget.controller.addFilterAlert(label);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Bildirim alarmı eklendi: $label')),
-                    );
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bildirim alarmı eklendi: $label')));
                   },
                   icon: const Icon(Icons.notifications_active_outlined, size: 16),
                   label: const Text('Yeni ilanda haber ver'),
@@ -505,67 +343,44 @@ class _JobsScreenState extends State<JobsScreen> {
                     children: [
                       const Text('Seçili kriterlere uyan ilan bulunamadı.'),
                       const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: _clearFilters,
-                        child: const Text('Filtreleri Sıfırla'),
-                      ),
+                      TextButton(onPressed: _clearFilters, child: const Text('Filtreleri Sıfırla')),
                     ],
                   ),
                 )
               : isDesktopWeb
                   ? GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
-                      gridDelegate:
-                          const SliverGridDelegateWithMaxCrossAxisExtent(
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                         maxCrossAxisExtent: 460,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
-                        mainAxisExtent: 205,
+                        mainAxisExtent: 248,
                       ),
                       itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final item = filtered[index];
-                        return JobCard(
-                          result: item,
-                          isSaved: widget.controller.savedJobs
-                              .containsKey(item.job.id),
-                          onTap: () => showJobDetailSheet(
-                            context,
-                            widget.controller,
-                            item,
-                          ),
-                          onToggleSave: () =>
-                              widget.controller.toggleSaveJob(item.job.id),
-                        );
-                      },
+                      itemBuilder: (context, index) => _buildJobCard(filtered[index]),
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final item = filtered[index];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: SizedBox(
-                            height: 196,
-                            child: JobCard(
-                              result: item,
-                              isSaved: widget.controller.savedJobs
-                                  .containsKey(item.job.id),
-                              onTap: () => showJobDetailSheet(
-                                context,
-                                widget.controller,
-                                item,
-                              ),
-                              onToggleSave: () =>
-                                  widget.controller.toggleSaveJob(item.job.id),
-                            ),
-                          ),
-                        );
-                      },
+                      itemBuilder: (context, index) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _buildJobCard(filtered[index]),
+                      ),
                     ),
         ),
       ],
+    );
+  }
+
+  Widget _buildJobCard(MatchResult item) {
+    return JobCard(
+      result: item,
+      isSaved: widget.controller.savedJobs.containsKey(item.job.id),
+      onTap: () => showJobDetailSheet(context, widget.controller, item),
+      onToggleSave: () {
+        if (!_ensureWebAuthIfNeeded('İlanı kaydetmek ve başvuru takibi yapmak için giriş yap.')) return;
+        widget.controller.toggleSaveJob(item.job.id);
+      },
     );
   }
 }

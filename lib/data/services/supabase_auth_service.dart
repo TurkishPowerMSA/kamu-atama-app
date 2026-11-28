@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/config/app_config.dart';
 import '../../core/logging/app_logger.dart';
+import '../../domain/models/job_listing.dart';
 import '../../domain/models/user_profile.dart';
 
 class AuthSession {
@@ -33,22 +36,26 @@ class AuthSession {
   }
 }
 
-/// Web, Android ve iOS arasında tek kimlik ve Admin CRUD sağlayan hafif Supabase REST servisi.
+/// Kullanıcı DB (DB2) üzerinde Auth + Google OAuth + Profil/Kayıtlı İlanlar ve DB1 Admin köprüsü.
 class SupabaseAuthService {
   SupabaseAuthService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
-  static const _tokenKey = 'sb_session_v1';
+  static const _tokenKey = 'sb_users_session_v2';
 
-  Map<String, String> _headers([String? bearer]) => {
-        'apikey': AppConfig.supabaseAnonKey,
+  Map<String, String> _usersHeaders([String? bearer]) => {
+        'apikey': AppConfig.usersSupabaseAnonKey,
         'Content-Type': 'application/json',
         if (bearer != null) 'Authorization': 'Bearer $bearer',
       };
 
   Future<AuthSession?> restoreSession() async {
-    if (!AppConfig.isSupabaseConfigured) return null;
+    if (!AppConfig.isUsersDbConfigured) return null;
     try {
+      if (kIsWeb) {
+        final oauthSession = await _tryRestoreFromWebCallback();
+        if (oauthSession != null) return oauthSession;
+      }
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_tokenKey);
       if (raw == null || raw.isEmpty) return null;
@@ -62,12 +69,58 @@ class SupabaseAuthService {
     }
   }
 
+  Future<AuthSession?> _tryRestoreFromWebCallback() async {
+    final frag = Uri.base.fragment;
+    if (!frag.contains('access_token=')) return null;
+    final cleanFrag = frag.startsWith('/') ? frag.substring(1) : frag;
+    final params = Uri.splitQueryString(cleanFrag);
+    final accessToken = params['access_token'];
+    final refreshToken = params['refresh_token'] ?? '';
+    if (accessToken == null || accessToken.isEmpty) return null;
+
+    final userResp = await _client
+        .get(
+          Uri.parse('${AppConfig.usersSupabaseUrl}/auth/v1/user'),
+          headers: _usersHeaders(accessToken),
+        )
+        .timeout(const Duration(seconds: 10));
+    if (userResp.statusCode != 200) return null;
+    final user = jsonDecode(userResp.body) as Map<String, dynamic>;
+    final userId = (user['id'] ?? '').toString();
+    final email = (user['email'] ?? '').toString();
+    if (userId.isEmpty) return null;
+
+    return _finalizeSession(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      userId: userId,
+      email: email,
+    );
+  }
+
+  Future<void> launchGoogleSignIn() async {
+    final redirectTo = kIsWeb
+        ? '${Uri.base.origin}/'
+        : 'kamuatama://auth-callback';
+    final uri = Uri.parse(
+      '${AppConfig.usersSupabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${Uri.encodeQueryComponent(redirectTo)}',
+    );
+    final launched = await launchUrl(
+      uri,
+      mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
+      webOnlyWindowName: kIsWeb ? '_self' : null,
+    );
+    if (!launched) {
+      throw Exception('Google giriş sayfası açılamadı.');
+    }
+  }
+
   Future<AuthSession> signIn(String email, String password) async {
-    final uri = Uri.parse('${AppConfig.supabaseUrl}/auth/v1/token?grant_type=password');
+    final uri = Uri.parse('${AppConfig.usersSupabaseUrl}/auth/v1/token?grant_type=password');
     final resp = await _client
         .post(
           uri,
-          headers: _headers(),
+          headers: _usersHeaders(),
           body: jsonEncode({'email': email.trim(), 'password': password}),
         )
         .timeout(const Duration(seconds: 12));
@@ -75,11 +128,11 @@ class SupabaseAuthService {
   }
 
   Future<AuthSession> signUp(String email, String password) async {
-    final uri = Uri.parse('${AppConfig.supabaseUrl}/auth/v1/signup');
+    final uri = Uri.parse('${AppConfig.usersSupabaseUrl}/auth/v1/signup');
     final resp = await _client
         .post(
           uri,
-          headers: _headers(),
+          headers: _usersHeaders(),
           body: jsonEncode({'email': email.trim(), 'password': password}),
         )
         .timeout(const Duration(seconds: 12));
@@ -93,11 +146,11 @@ class SupabaseAuthService {
   }
 
   Future<AuthSession?> _refreshSession(String refreshToken) async {
-    final uri = Uri.parse('${AppConfig.supabaseUrl}/auth/v1/token?grant_type=refresh_token');
+    final uri = Uri.parse('${AppConfig.usersSupabaseUrl}/auth/v1/token?grant_type=refresh_token');
     final resp = await _client
         .post(
           uri,
-          headers: _headers(),
+          headers: _usersHeaders(),
           body: jsonEncode({'refresh_token': refreshToken}),
         )
         .timeout(const Duration(seconds: 12));
@@ -123,9 +176,23 @@ class SupabaseAuthService {
       throw Exception('E-posta doğrulaması bekleniyor; gelen kutunu kontrol et.');
     }
 
-    var session = AuthSession(
+    return _finalizeSession(
       accessToken: accessToken,
       refreshToken: refreshToken ?? '',
+      userId: userId,
+      email: email,
+    );
+  }
+
+  Future<AuthSession> _finalizeSession({
+    required String accessToken,
+    required String refreshToken,
+    required String userId,
+    required String email,
+  }) async {
+    var session = AuthSession(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
       userId: userId,
       email: email,
     );
@@ -141,17 +208,17 @@ class SupabaseAuthService {
         'email': session.email,
       }),
     );
-    AppLogger.success('SupabaseAuth', '_handleAuthResponse', 'Giriş başarılı (rol: $role)');
+    AppLogger.success('SupabaseAuth', '_finalizeSession', 'Giriş başarılı (rol: $role)');
     return session;
   }
 
   Future<String> _fetchUserRole(AuthSession session) async {
     try {
       final uri = Uri.parse(
-        '${AppConfig.supabaseUrl}/rest/v1/profiles?id=eq.${session.userId}&select=role',
+        '${AppConfig.usersSupabaseUrl}/rest/v1/profiles?id=eq.${session.userId}&select=role',
       );
       final resp = await _client
-          .get(uri, headers: _headers(session.accessToken))
+          .get(uri, headers: _usersHeaders(session.accessToken))
           .timeout(const Duration(seconds: 10));
       if (resp.statusCode == 200) {
         final rows = jsonDecode(resp.body) as List<dynamic>;
@@ -166,10 +233,10 @@ class SupabaseAuthService {
   Future<UserProfile?> fetchRemoteProfile(AuthSession session) async {
     try {
       final uri = Uri.parse(
-        '${AppConfig.supabaseUrl}/rest/v1/profiles?id=eq.${session.userId}&select=*',
+        '${AppConfig.usersSupabaseUrl}/rest/v1/profiles?id=eq.${session.userId}&select=*',
       );
       final resp = await _client
-          .get(uri, headers: _headers(session.accessToken))
+          .get(uri, headers: _usersHeaders(session.accessToken))
           .timeout(const Duration(seconds: 10));
       if (resp.statusCode != 200) return null;
       final rows = jsonDecode(resp.body) as List<dynamic>;
@@ -179,6 +246,7 @@ class SupabaseAuthService {
       final rawScores = (r['kpss_scores'] as Map?) ?? {};
       return UserProfile(
         nickname: (r['nickname'] as String?) ?? 'Aday',
+        manualAge: r['manual_age'] as int?,
         heightCm: r['height_cm'] as int?,
         weightKg: r['weight_kg'] as int?,
         gender: CandidateGender.fromKey(r['gender'] as String?),
@@ -205,10 +273,11 @@ class SupabaseAuthService {
   Future<void> syncRemoteProfile(AuthSession session, UserProfile p) async {
     try {
       final uri = Uri.parse(
-        '${AppConfig.supabaseUrl}/rest/v1/profiles?id=eq.${session.userId}',
+        '${AppConfig.usersSupabaseUrl}/rest/v1/profiles?id=eq.${session.userId}',
       );
       final payload = {
         'nickname': p.nickname,
+        'manual_age': p.manualAge,
         'height_cm': p.heightCm,
         'weight_kg': p.weightKg,
         'gender': p.gender.name,
@@ -225,40 +294,74 @@ class SupabaseAuthService {
         'updated_at': DateTime.now().toIso8601String(),
       };
       await _client
-          .patch(uri, headers: _headers(session.accessToken), body: jsonEncode(payload))
+          .patch(uri, headers: _usersHeaders(session.accessToken), body: jsonEncode(payload))
           .timeout(const Duration(seconds: 10));
-      AppLogger.success('SupabaseAuth', 'syncRemoteProfile', 'Profil buluta senkronlandı');
+      AppLogger.success('SupabaseAuth', 'syncRemoteProfile', 'Profil DB2 buluta senkronlandı');
     } catch (e) {
       AppLogger.warn('SupabaseAuth', 'syncRemoteProfile', 'Profil senkron hatası: $e');
     }
   }
 
+  Future<void> syncSavedJob(AuthSession session, String jobId, SavedJobStatus? status) async {
+    try {
+      if (status == null) {
+        final uri = Uri.parse(
+          '${AppConfig.usersSupabaseUrl}/rest/v1/saved_jobs?user_id=eq.${session.userId}&job_id=eq.$jobId',
+        );
+        await _client.delete(uri, headers: _usersHeaders(session.accessToken));
+      } else {
+        final uri = Uri.parse('${AppConfig.usersSupabaseUrl}/rest/v1/saved_jobs?on_conflict=user_id,job_id');
+        await _client.post(
+          uri,
+          headers: {
+            ..._usersHeaders(session.accessToken),
+            'Prefer': 'resolution=merge-duplicates',
+          },
+          body: jsonEncode({'user_id': session.userId, 'job_id': jobId, 'status': status.name}),
+        );
+      }
+    } catch (e) {
+      AppLogger.warn('SupabaseAuth', 'syncSavedJob', 'Kayıtlı ilan senkron hatası: $e');
+    }
+  }
+
   Future<void> adminUpsertJob(AuthSession session, Map<String, dynamic> jobPayload) async {
-    final isEdit = jobPayload['id'] != null && (jobPayload['id'] as String).length == 36;
-    final uri = isEdit
-        ? Uri.parse('${AppConfig.supabaseUrl}/rest/v1/job_listings?id=eq.${jobPayload['id']}')
-        : Uri.parse('${AppConfig.supabaseUrl}/rest/v1/job_listings');
-    final body = Map<String, dynamic>.from(jobPayload);
-    if (!isEdit) body.remove('id');
-
-    final resp = isEdit
-        ? await _client.patch(uri, headers: _headers(session.accessToken), body: jsonEncode(body))
-        : await _client.post(uri, headers: _headers(session.accessToken), body: jsonEncode(body));
-
+    final uri = Uri.parse('${AppConfig.jobsSupabaseUrl}/functions/v1/admin-jobs');
+    final resp = await _client
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ${session.accessToken}',
+          },
+          body: jsonEncode(jobPayload),
+        )
+        .timeout(const Duration(seconds: 15));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw Exception('İlan kaydedilemedi (${resp.statusCode}): ${resp.body}');
     }
-    AppLogger.success('SupabaseAuth', 'adminUpsertJob', 'İlan admin tarafından kaydedildi');
+    AppLogger.success('SupabaseAuth', 'adminUpsertJob', 'Yönetici ilanı DB1 üzerine kaydedildi');
   }
 
   Future<void> adminDeleteJob(AuthSession session, String jobId) async {
-    final uri = Uri.parse('${AppConfig.supabaseUrl}/rest/v1/job_listings?id=eq.$jobId');
-    final resp = await _client.delete(uri, headers: _headers(session.accessToken));
+    final uri = Uri.parse('${AppConfig.jobsSupabaseUrl}/functions/v1/admin-jobs');
+    final resp = await _client
+        .delete(
+          uri,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ${session.accessToken}',
+          },
+          body: jsonEncode({'id': jobId}),
+        )
+        .timeout(const Duration(seconds: 15));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw Exception('İlan silinemedi (${resp.statusCode})');
+      throw Exception('İlan silinemedi (${resp.statusCode}): ${resp.body}');
     }
-    AppLogger.success('SupabaseAuth', 'adminDeleteJob', 'İlan silindi: $jobId');
+    AppLogger.success('SupabaseAuth', 'adminDeleteJob', 'Yönetici ilanı DB1 üzerinden silindi: $jobId');
   }
 
-  void dispose() => _client.close();
+  void dispose() {
+    _client.close();
+  }
 }
